@@ -41,3 +41,8 @@ Aplikasi Windows (Soundboard.exe) buat controller M-VAVE SMC-PAD:
 - Abis kodenya diubah, buka Soundboard → ⚙ Setelan → kartu **Aplikasi** → **🔄 Update aplikasi**. Bisa juga lewat klik kanan ikon tray → **Update aplikasi**.
 - Aplikasinya ngecek sendiri tiap ±30 detik, dan ngasih tau kalau ada versi baru di folder project ini.
 - Tombolnya baru aktif setelah aplikasinya dipasang sekali lewat `pasang.cmd`, karena di situ folder project ini dicatet.
+
+## Lisensi
+
+- Kode di repo ini pakai lisensi **MIT** (lihat `LICENSE`): bebas dipakai, diubah, dan disebar, asal nama & teks lisensinya tetap ikut.
+- Kecuali file di `lib\`: itu komponen WebView2 punya Microsoft, lisensinya di `lib\WebView2-LICENSE.txt`.
