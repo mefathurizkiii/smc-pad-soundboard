@@ -1,0 +1,11 @@
+# Build output (recreated by build.cmd / pasang.cmd) and logs
+build/
+*.log
+
+# Old archived files, not part of the app anymore
+_lama/
+
+# Per-PC files of the installed app: knob mapping + bridge token, install markers
+config.txt
+sumber.txt
+versi.txt

@@ -1,0 +1,2385 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Soundboard M-VAVE</title>
+<style>
+  :root {
+    --bg: #0e0e12; --panel: #16161d; --line: #262631; --text: #ececf1;
+    --muted: #8b8b99; --accent: #ff3fd0;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 20px;
+    padding: 12px 24px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .brand { font-weight: 700; font-size: 17px; }
+  /* Tombol setelan: cuma ikon kecil biar gak ganggu. Pas lagi di Setelan jadi tombol "Balik ke pad". */
+  .gear { font-size: 20px; line-height: 1; padding: 6px 9px; color: var(--muted); }
+  .gear.back { font-size: 14px; font-weight: 600; padding: 7px 12px; color: var(--text); background: #23232d; border-color: #30303c; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: #555; flex: none; }
+  .dot.on { background: #3ddc84; box-shadow: 0 0 8px #3ddc84; }
+  .dot.err { background: #ff5a5a; }
+  .dot.wait { background: #ffc857; box-shadow: 0 0 8px #ffc857; }
+  .pill { margin-left: auto; display: flex; gap: 8px; align-items: center; font: inherit; font-size: 14px; font-weight: 600;
+    color: var(--muted); padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line); background: transparent; cursor: pointer; }
+  .pill:hover { filter: brightness(1.15); }
+  .pill.ok { color: #8ff2bf; border-color: #1f6b43; background: #0f2a1d; }
+  .pill.wait { color: #ffd98a; border-color: #5a4a1a; background: #2a2412; }
+  .pill.err { color: #ffb0b0; border-color: #6b2525; background: #2a1010; }
+
+  .banner { margin: 12px 24px 0; padding: 10px 14px; border-radius: 10px; background: #2a2412;
+    border: 1px solid #5a4a1a; color: #ffd98a; cursor: pointer; }
+  .banner.wizard { display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    background: #2a1230; border-color: #6a2a78; color: #ffd6f7; cursor: default; }
+  .banner.wizard .grow { flex: 1; min-width: 220px; }
+  .banner.wizard .sub { display: block; color: #c99bc2; font-size: 12px; }
+
+  /* Main: pad di kiri, volume di kanan. Setelan: kartu-kartu. */
+  main { padding: 20px 24px 40px; }
+  /* Lebar papan pad ngikutin tinggi layar, biar 4 baris pad selalu kelihatan tanpa scroll. */
+  .view-main { --board: clamp(440px, calc(100vh - 150px), 700px);
+    display: grid; grid-template-columns: minmax(0, var(--board)) 300px; gap: 24px; justify-content: center; }
+  .view-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; max-width: 1024px;
+    margin: 0 auto; align-items: start; }
+  .view-settings .km, .view-settings .adv { grid-column: 1 / -1; }
+  .view-settings .card { margin-bottom: 0; }
+  @media (max-width: 1000px) { .view-main { grid-template-columns: minmax(0, var(--board)); } }
+  @media (max-width: 760px) { .view-settings { grid-template-columns: 1fr; } }
+
+  .board-top { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+  .board-top button, header button { white-space: nowrap; }
+  @media (max-width: 560px) { .help-txt { display: none; } .tabs button { padding: 8px 14px; } }
+  .tabs { display: flex; gap: 4px; background: var(--panel); padding: 4px; border-radius: 10px;
+    border: 1px solid var(--line); }
+  .tabs button { position: relative; border: none; background: transparent; color: var(--muted);
+    padding: 8px 22px; font-weight: 600; font-size: 15px; }
+  .tabs button.active { background: #2b2b38; color: #fff; box-shadow: inset 0 -3px 0 var(--accent); }
+  .tabs button.busy::after { content: ""; position: absolute; top: 7px; right: 7px; width: 7px; height: 7px;
+    border-radius: 50%; background: var(--accent); }
+  button.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+  button.ghost:hover { background: #1d1d26; color: var(--text); }
+  /* Stop semua: tombol darurat pas live, harus gampang ketemu. Merah nyala kalau ada suara yang lagi bunyi. */
+  .stop-btn { margin-left: auto; display: flex; align-items: center; gap: 9px; padding: 9px 16px; font-weight: 700;
+    font-size: 15px; color: #ffb3b8; background: #2a1215; border: 1px solid #6b2a31; border-radius: 10px; }
+  .stop-btn:hover { background: #3a161b; }
+  .stop-btn.live { color: #fff; background: #e5484d; border-color: #ff7a7f; box-shadow: 0 0 18px rgba(229,72,77,.45); }
+  .stop-btn.live:hover { background: #f05257; }
+  .stop-ico { width: 12px; height: 12px; border-radius: 2px; background: currentColor; }
+  .stop-btn kbd { opacity: .75; }
+  .help { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 16px;
+    margin-bottom: 14px; font-size: 14px; }
+  .help ul { margin: 0; padding-left: 18px; }
+  .help li { margin: 4px 0; }
+
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .pad { --h: 320; position: relative; aspect-ratio: 1; border-radius: 14px; background: #1a1a22;
+    border: 1px solid var(--line); padding: 10px 11px; cursor: pointer; display: flex; flex-direction: column;
+    overflow: hidden; user-select: none; outline: none;
+    transition: box-shadow .15s, background .15s, border-color .15s; }
+  .pad:focus-visible { box-shadow: 0 0 0 2px #fff; }
+  /* Pad kosong: tipis aja, cukup tanda "+". Tulisannya muncul pas kursor lewat. */
+  .pad:not(.filled) { background: transparent; border: 1px dashed #2e2e3a; }
+  .pad:not(.filled):hover { background: #15151c; border-color: #464656; }
+  .pad.filled { background: linear-gradient(160deg, hsl(var(--h) 45% 21%), hsl(var(--h) 35% 12%));
+    border-color: hsl(var(--h) 45% 32%); }
+  .pad.playing { background: radial-gradient(circle at 50% 55%, hsl(var(--h) 100% 72%), hsl(var(--h) 90% 45%) 72%);
+    border-color: hsl(var(--h) 100% 78%); box-shadow: 0 0 26px hsl(var(--h) 100% 60% / .55); }
+  .pad.hit { animation: hit .12s ease-out; }
+  @keyframes hit { 0% { transform: scale(.95); } 100% { transform: scale(1); } }
+  .pad.learn { outline: 2px dashed #ffc4f5; outline-offset: 3px; animation: pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 50% { outline-color: transparent; } }
+  .pad.drop { outline: 2px solid #fff; outline-offset: 2px; }
+  .pad .top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #6f6f7e; }
+  .pad .top .num { font-weight: 600; }
+  .pad.filled .top { color: hsl(var(--h) 30% 70%); }
+  .pad.playing .top { color: rgba(255,255,255,.9); }
+  .pad .name { margin-top: auto; font-weight: 700; font-size: 16px; line-height: 1.25; display: -webkit-box;
+    -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+  .pad .plus { margin: auto; font-size: 30px; line-height: 1; color: #3c3c4a; font-weight: 300; }
+  .pad .empty-hint { position: absolute; left: 0; right: 0; bottom: 12px; text-align: center; font-size: 12px;
+    color: #8b8b99; opacity: 0; transition: opacity .15s; }
+  .pad:not(.filled):hover .plus { color: #8b8b99; }
+  .pad:not(.filled):hover .empty-hint { opacity: 1; }
+  .pad .chips { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 6px; min-height: 18px; align-items: center; }
+  .chip { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 6px; background: rgba(255,255,255,.1);
+    color: rgba(255,255,255,.85); white-space: nowrap; }
+  .chip.warn { background: #5a2a10; color: #ffc89a; }
+  .pad .note { margin-left: auto; font: 11px ui-monospace, Consolas, monospace; color: rgba(255,255,255,.5); }
+  .pad .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; }
+  .pad .bar i { display: block; height: 100%; width: 100%; transform: scaleX(0); transform-origin: left; background: rgba(255,255,255,.9); }
+  .pad.playing .bar i { will-change: transform; }   /* own GPU layer only while playing */
+  .pad .edit { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; padding: 0;
+    border-radius: 7px; font-size: 14px; opacity: 0; transition: opacity .1s; }
+  .pad:hover .edit, .pad:focus-within .edit { opacity: 1; }
+  .pad:hover kbd { visibility: hidden; }   /* ketutup tombol ✎ */
+  /* Info teknis (nomor note, kode CC) cuma muncul kalau dinyalain di Setelan → Lanjutan. */
+  .tech-only { display: none !important; }
+  body.tech .tech-only { display: revert !important; }
+  .vlabel { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+  .vlabel:first-of-type { margin-top: 0; }
+  .side .card { position: sticky; top: 16px; }
+  .adv summary { cursor: pointer; list-style: none; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .adv summary::-webkit-details-marker { display: none; }
+  .adv summary h3 { margin: 0; }
+  .adv summary h3::before { content: "▸ "; }
+  .adv[open] summary h3::before { content: "▾ "; }
+  .adv[open] summary { margin-bottom: 8px; }
+  button.link { background: none; border: none; padding: 0; color: #ff8be3; text-decoration: underline; font-size: inherit; }
+
+  button { font: inherit; color: var(--text); background: #23232d; border: 1px solid #30303c;
+    border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+  button:hover { background: #2b2b37; }
+  button.primary { background: var(--accent); border-color: transparent; color: #1a0016; font-weight: 600; }
+  button.primary:hover { filter: brightness(1.08); }
+  button.danger { color: #ff8a8a; }
+  button:disabled { opacity: .5; cursor: default; }
+  select, input[type=text] { width: 100%; background: #101016; color: var(--text);
+    border: 1px solid #30303c; border-radius: 8px; padding: 7px 9px; font: inherit; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    padding: 14px 16px; margin-bottom: 14px; }
+  .card h3 { margin: 0 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em;
+    color: var(--muted); font-weight: 600; }
+  label { display: block; margin: 8px 0; color: var(--muted); font-size: 13px; }
+  label select, label input[type=text] { margin-top: 4px; }
+  .check { display: flex; gap: 8px; align-items: flex-start; color: var(--text); cursor: pointer; }
+  .check input { margin-top: 3px; accent-color: var(--accent); }
+  .row { display: flex; align-items: center; gap: 10px; }
+  .wrap { flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+  .full { width: 100%; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; margin: 6px 0; }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+  kbd { font: 10px ui-monospace, Consolas, monospace; padding: 1px 5px; border-radius: 4px;
+    border: 1px solid #3a3a48; color: inherit; }
+
+  #toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); background: #24242e;
+    border: 1px solid #3a3a48; padding: 10px 16px; border-radius: 10px; opacity: 0; transition: .2s;
+    pointer-events: none; max-width: min(560px, 90vw); box-shadow: 0 10px 30px rgba(0,0,0,.4); z-index: 10; }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  dialog { padding: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--panel);
+    color: var(--text); width: min(460px, 94vw); max-height: 94vh; overflow: auto; }
+  dialog::backdrop { background: rgba(0,0,0,.6); }
+  .ed { padding: 18px 20px; }
+  .ed-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .ed-head h2 { margin: 0; font-size: 17px; }
+  .x { background: none; border: none; font-size: 16px; color: var(--muted); }
+  .lbl { display: block; color: var(--muted); font-size: 13px; margin: 14px 0 6px; }
+  .seg { display: flex; gap: 4px; background: #101016; padding: 4px; border-radius: 10px; border: 1px solid #30303c; }
+  .seg button { flex: 1; border: none; background: transparent; padding: 7px 6px; font-size: 13px; color: var(--muted); }
+  .seg button.active { background: #2e2e3b; color: #fff; }
+  /* Potong suara: gelombang + 2 penanda (mulai & selesai) yang bisa digeser */
+  .trim { position: relative; height: 72px; border-radius: 8px; background: #101016; border: 1px solid #30303c;
+    overflow: hidden; cursor: ew-resize; touch-action: none; user-select: none; }
+  .trim canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .trim .shade { position: absolute; top: 0; bottom: 0; background: rgba(0,0,0,.6); pointer-events: none; }
+  .trim .hd { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--accent); pointer-events: none; }
+  .trim .hd::after { content: ""; position: absolute; top: 0; left: -6px; width: 14px; height: 14px; border-radius: 3px; background: var(--accent); }
+  .trim .hd.end::after { top: auto; bottom: 0; }
+  .trim .ph { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; pointer-events: none; }
+  .trim-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+  .trim-row label { display: inline-flex; gap: 6px; align-items: center; margin: 0; }
+  .trim-row input { width: 84px; background: #101016; color: var(--text); border: 1px solid #30303c; border-radius: 8px;
+    padding: 5px 7px; font: inherit; }
+  .trim-row button { padding: 5px 10px; font-size: 13px; }
+  .swatches { display: flex; gap: 8px; }
+  .swatches button { width: 26px; height: 26px; border-radius: 50%; padding: 0; border: 2px solid transparent; }
+  .swatches button.active { border-color: #fff; }
+
+  /* ---------- kotak Knob (nyambung ke Knob Mixer) ---------- */
+  .km-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .km-head h3 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600; }
+  .km-status { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+  .km-offline { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
+  .km-tools { display: flex; gap: 8px; align-items: center; margin: 12px 0 4px; flex-wrap: wrap; }
+  .km-hint { font-size: 12px; color: var(--muted); margin: 6px 0 8px; min-height: 16px; }
+  .km-auto { margin: 0 0 0 4px; font-size: 13px; }
+  .km-hint.act { color: #ffc4f5; }
+  .km-hint.err { color: #ff8a8a; }
+  /* Baris knob di Setelan: nomor | ngatur apa | volume | % | tombol pasang */
+  .km-row { display: grid; grid-template-columns: 32px minmax(0, 1.3fr) minmax(90px, 1fr) 44px 76px; gap: 10px;
+    align-items: center; padding: 6px; border-radius: 8px; }
+  .km-row.active { background: #2a1230; outline: 1px dashed #ffc4f5; }
+  .km-row.btn { grid-template-columns: 32px minmax(0, 1fr) 76px; }
+  .km-badge { --v: 0; position: relative; width: 32px; height: 32px; border-radius: 50%;
+    background: conic-gradient(from 210deg, var(--accent) calc(var(--v) * 300deg), #2f2f3b 0 300deg, transparent 0); }
+  .km-badge::after { content: attr(data-n); position: absolute; inset: 4px; border-radius: 50%; background: var(--panel);
+    display: grid; place-items: center; font-size: 12px; font-weight: 700; color: var(--text); }
+  .km-row.active .km-badge::after { background: #2a1230; }
+  .km-row select { padding: 6px 8px; font-size: 14px; }
+  .km-tech { font: 11px ui-monospace, Consolas, monospace; color: var(--muted); margin-top: 3px; }
+  .km-tech button { padding: 1px 6px; font: inherit; color: inherit; }
+  .km-pct { text-align: right; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .km-none { grid-column: span 2; font-size: 13px; color: #6f6f7e; }
+  .km-row button[data-km-learn], .km-row button[data-km-btnlearn] { padding: 6px 8px; font-size: 13px; }
+  .km-row input[type=range]:disabled { opacity: .35; }
+  .km-sub { margin: 16px 0 6px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 12px;
+    text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600; }
+  .km-sub span { text-transform: none; letter-spacing: 0; font-weight: 400; }
+  .km-sym { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; border: 1px solid #3a3a48;
+    background: #e9e6e0; color: #222; font-size: 15px; font-weight: 700; }
+  /* Volume aplikasi di halaman Main: cuma knob yang udah dipasang */
+  .live-row { display: grid; grid-template-columns: minmax(0, 1fr) 42px; gap: 4px 8px; align-items: center; margin: 6px 0 10px; }
+  .live-row .lname { grid-column: 1 / -1; font-size: 13px; display: flex; gap: 6px; align-items: center;
+    overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .live-row .lnum { flex: none; width: 18px; height: 18px; border-radius: 50%; background: #2b2b38; color: #cfcfe0;
+    display: grid; place-items: center; font-size: 11px; font-weight: 700; }
+  .live-row .km-pct { font-size: 12px; }
+  @media (max-width: 760px) {
+    .km-row { grid-template-columns: 32px minmax(0, 1fr) 76px; }
+    .km-row input[type=range], .km-row .km-pct, .km-row .km-none { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">Soundboard</div>
+  <button class="pill" id="statusPill" title=""><span class="dot" id="statusDot"></span><span id="statusText">Nyiapin…</span></button>
+  <button id="settingsBtn" class="ghost gear" title="Setelan" aria-label="Buka setelan">⚙</button>
+</header>
+
+<div id="dupBanner" class="banner wizard" hidden style="cursor:default">
+  <span class="grow"><span id="dupText">⚠️ Soundboard udah kebuka di tab lain. Di tab ini pad, knob, dan suara dimatiin biar gak bunyi dobel atau saling timpa setelan.</span>
+    <span class="sub">Tutup tab ini dan pakai tab yang satunya, atau pindahin soundboard-nya ke tab ini.</span></span>
+  <button class="primary" id="dupTake">Pakai di tab ini</button>
+</div>
+<div id="movedBanner" class="banner wizard" hidden style="cursor:default">
+  <span class="grow">✅ Soundboard sekarang udah jadi <b>aplikasi Soundboard</b>. Tab Chrome ini gak dipakai lagi.
+    <span class="sub">Belum mindahin suara? Klik "Simpen backup" di sini, terus di aplikasinya pilih Setelan → Backup → Pulihin dari backup.</span></span>
+  <button id="movedBackup">💾 Simpen backup</button>
+</div>
+<div id="audioBanner" class="banner" hidden>🔇 Audio masih tidur. Klik di mana aja di halaman ini sekali, habis itu pad-nya bisa bunyi.</div>
+
+<div id="wizardBanner" class="banner wizard" hidden>
+  <div class="grow"><span id="wizText"></span>
+    <span class="sub">Urutannya ikutin tulisan PAD1–PAD16 di alat. Kalau alat lu punya PAD BANK, samain dulu bank-nya.</span></div>
+  <button id="wizSkip">Lewati pad ini</button>
+  <button id="wizCancel">Selesai</button>
+</div>
+
+<main>
+  <!-- ========== MAIN: buat dipakai pas live ========== -->
+  <div id="viewMain" class="view-main">
+    <section class="board">
+      <div class="board-top">
+        <div class="tabs" id="tabs">
+          <button data-bank="A">Bank A</button>
+          <button data-bank="B">Bank B</button>
+        </div>
+        <button id="helpBtn" class="ghost" aria-expanded="false" title="Cara pakai">❔<span class="help-txt"> Cara pakai</span></button>
+        <button id="stopAll" class="stop-btn" title="Matiin semua suara (Esc)"><span class="stop-ico"></span>Stop semua <kbd>Esc</kbd></button>
+      </div>
+      <div id="helpBox" class="help" hidden>
+        <ul>
+          <li><b>Main suara:</b> pencet pad di alat, klik pad di layar, atau pakai keyboard (tombolnya ada di pojok kanan atas tiap pad).</li>
+          <li><b>Isi suara:</b> seret file audio (mp3, wav, ogg) ke pad, atau klik pad yang kosong.</li>
+          <li><b>Ubah pad</b> (nama, cara main, fade, volume, warna): klik kanan pad, atau klik ✎ di pojoknya.</li>
+          <li><b>Matiin semua suara:</b> tombol Stop semua, atau <kbd>Esc</kbd>.</li>
+        </ul>
+      </div>
+      <div id="grid" class="grid"></div>
+    </section>
+
+    <aside class="side">
+      <section class="card">
+        <h3>Volume</h3>
+        <span class="vlabel">Soundboard</span>
+        <div class="row"><input type="range" id="master" min="0" max="1" step="0.01" aria-label="Volume soundboard"><span id="masterVal" class="mono">90%</span></div>
+        <span class="vlabel">Aplikasi (lewat knob)</span>
+        <div id="kmLive"></div>
+      </section>
+    </aside>
+  </div>
+
+  <!-- ========== SETELAN: jarang diubah ========== -->
+  <div id="viewSettings" class="view-settings" hidden>
+    <section class="card" id="padCard">
+      <h3>Pad</h3>
+      <button id="wizardBtn" class="full">Mapping pad</button>
+      <p class="muted small">Pencet PAD1 sampai PAD16 di alat secara berurutan, biar soundboard tau pad mana yang mana. Cukup sekali.</p>
+      <button id="demoBtn" class="full">Isi suara contoh</button>
+      <label class="check"><input type="checkbox" id="exclusive"> Satu suara aja (suara baru motong yang lama)</label>
+      <label class="check"><input type="checkbox" id="velocity"> Pukul keras = lebih kenceng</label>
+    </section>
+
+    <section class="card" id="outCard">
+      <h3>Output suara</h3>
+      <label>Suara keluar ke <select id="outMain"></select></label>
+      <label>Monitor (biar lu ikut denger) <select id="outMon"></select></label>
+      <button id="devNames" class="full">🔍 Cari speaker / headset</button>
+      <p class="muted small" id="devNamesHint">Biar nama speaker & headset muncul di daftar, Chrome minta izin mic sekali. Mic-nya gak dipakai kok.</p>
+      <p class="muted small" id="outHint">Buat Discord: pilih <b>CABLE Input</b> di "Suara keluar ke", set Monitor ke headset lu, terus di Discord pakai <b>CABLE Output</b> sebagai mic.</p>
+    </section>
+
+    <section class="card" id="backupCard">
+      <h3>Backup</h3>
+      <p class="muted small">Simpen semua suara, mapping pad, & setelan ke satu file. Berguna buat pindah PC, pindah ke aplikasi, atau kalau soundboard-nya ke-reset.</p>
+      <div class="row wrap">
+        <button id="backupSave">💾 Simpen backup</button>
+        <button id="backupLoad">📂 Pulihin dari backup</button>
+      </div>
+      <p class="muted small" id="storageInfo"></p>
+    </section>
+
+    <section class="card" id="updCard" hidden>
+      <h3>Aplikasi</h3>
+      <p class="muted small" id="updInfo">Ngecek versi…</p>
+      <button id="updBtn" class="full" disabled>🔄 Update aplikasi</button>
+      <p class="muted small">Masang versi terbaru dari folder project. Soundboard ketutup bentar terus kebuka lagi sendiri. Suara &amp; setelan lu gak ilang.</p>
+    </section>
+
+    <section class="card km" id="kmCard">
+      <div class="km-head">
+        <h3>Knob &amp; tombol di alat</h3>
+        <div class="km-status"><span class="dot" id="kmDot"></span><span id="kmStatusText">Nyari Knob Mixer…</span></div>
+      </div>
+      <div id="kmOffline" class="km-offline"></div>
+      <div id="kmBody" hidden>
+        <div class="km-tools">
+          <button id="kmWizard">Mapping knob 1–8</button>
+          <button id="kmRefresh" title="Cari ulang alat MIDI & daftar aplikasi">↻ Cari ulang</button>
+          <label class="check km-auto"><input type="checkbox" id="kmAuto"> Nyalain Knob Mixer otomatis pas Windows nyala</label>
+          <span id="kmLast" class="muted small mono"></span>
+        </div>
+        <div id="kmHint" class="km-hint"></div>
+        <div class="km-sub">Knob <span>· tiap knob ngatur volume satu aplikasi</span></div>
+        <div id="kmList"></div>
+        <div class="km-sub">Tombol <span>· buat play/pause, stop, next di YouTube, Spotify, dll</span></div>
+        <div id="kmBtnList"></div>
+      </div>
+    </section>
+
+    <details class="card adv" id="midiCard">
+      <summary><h3>Lanjutan</h3><span class="muted small">MIDI & info teknis, buat ngecek kalau ada masalah</span></summary>
+      <label>Sumber MIDI <select id="midiSrc">
+        <option value="km">Lewat Knob Mixer (disarankan)</option>
+        <option value="chrome">Langsung di Chrome</option>
+      </select></label>
+      <p class="muted small">"Lewat Knob Mixer" aman kalau alat dicabut-colok. "Langsung di Chrome" bisa bikin Chrome macet pas alat dicabut.</p>
+      <label>Dengerin dari <select id="midiIn"><option value="">Semua input</option></select></label>
+      <button id="midiReconnect" hidden title="Pakai kalau abis cabut-colok alat, pad-nya masih gak bunyi">↻ Sambung ulang MIDI</button>
+      <p class="muted small" id="midiDetail"></p>
+      <span class="lbl">Sinyal terakhir dari alat</span>
+      <div id="lastMsg" class="mono">—</div>
+      <label class="check"><input type="checkbox" id="techMode"> Tampilin info teknis (nomor note di pad, kode CC di knob)</label>
+    </details>
+  </div>
+</main>
+
+<dialog id="editor">
+  <form method="dialog" class="ed">
+    <div class="ed-head"><h2 id="edTitle">PAD</h2><button value="close" class="x" aria-label="Tutup">✕</button></div>
+    <label>Nama <input type="text" id="edName" maxlength="40" autocomplete="off"></label>
+    <span class="lbl">Suara</span>
+    <div id="edFile" class="muted small"></div>
+    <div class="row wrap">
+      <button type="button" id="edPick">Pilih file…</button>
+      <button type="button" id="edPlay">▶ Tes</button>
+      <button type="button" id="edClear" class="danger">Hapus suara</button>
+    </div>
+    <span class="lbl">Cara main</span>
+    <div class="seg" id="edMode">
+      <button type="button" data-mode="oneshot">Sekali main</button>
+      <button type="button" data-mode="loop">Loop on/off</button>
+      <button type="button" data-mode="hold">Tahan</button>
+    </div>
+    <p class="muted small" id="edModeHint"></p>
+    <span class="lbl">Fade</span>
+    <div class="seg" id="edFade">
+      <button type="button" data-fade="none">Tanpa fade</button>
+      <button type="button" data-fade="in">Fade in</button>
+      <button type="button" data-fade="out">Fade out</button>
+      <button type="button" data-fade="inout">In &amp; out</button>
+    </div>
+    <p class="muted small" id="edFadeHint"></p>
+    <div id="trimWrap" hidden>
+      <span class="lbl">Bagian yang dimainin <span id="trimVal" class="mono"></span></span>
+      <div class="trim" id="trimBox" title="Geser penanda pink buat nentuin mulai & selesai">
+        <canvas id="trimWave"></canvas>
+        <div class="shade" id="trimShadeL"></div><div class="shade" id="trimShadeR"></div>
+        <div class="hd" id="trimH0"></div><div class="hd end" id="trimH1"></div>
+        <div class="ph" id="trimPh" hidden></div>
+      </div>
+      <div class="trim-row">
+        <label>Mulai <input type="number" id="trimStart" min="0" step="0.01"> dtk</label>
+        <label>Selesai <input type="number" id="trimEnd" min="0" step="0.01"> dtk</label>
+        <button type="button" id="trimReset" title="Balik ke lagu utuh">Semua</button>
+      </div>
+      <p class="muted small">Geser penanda pink di gelombang, atau ketik detiknya. ▶ Tes muterin bagian ini aja.</p>
+    </div>
+    <span class="lbl">Volume pad <span id="edVolVal" class="mono"></span></span>
+    <input type="range" id="edVol" min="0" max="1.5" step="0.01">
+    <span class="lbl">Warna</span>
+    <div class="swatches" id="edHue"></div>
+    <span class="lbl">Tombol di controller</span>
+    <div class="row wrap">
+      <span id="edMidi" class="mono"></span>
+      <button type="button" id="edLearn">Pelajari dari pad</button>
+      <button type="button" id="edUnmap">Lepas</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="restoreDlg">
+  <form method="dialog" class="ed">
+    <div class="ed-head"><h2>Pulihin dari backup?</h2><button value="cancel" class="x" aria-label="Tutup">✕</button></div>
+    <p id="restoreInfo"></p>
+    <p class="muted small">Semua suara & setelan pad yang sekarang bakal <b>diganti</b> sama isi backup ini. Pilihan speaker & sumber MIDI di PC ini tetap.</p>
+    <div class="row wrap">
+      <button value="ok" class="primary" id="restoreOk">Pulihin</button>
+      <button value="cancel">Batal</button>
+    </div>
+  </form>
+</dialog>
+<input type="file" id="backupPick" accept=".zip,application/zip" hidden>
+<input type="file" id="filePick" accept="audio/*,.mp3,.wav,.ogg,.m4a,.flac,.opus" hidden>
+<div id="toast" role="status"></div>
+
+<script>
+(() => {
+'use strict';
+
+// ---------- konstanta & state ----------
+const LS_KEY = 'mvave-soundboard-v1';
+const BANKS = ['A', 'B'];
+// index 0 = PAD1 (kiri bawah), 15 = PAD16 (kanan atas), sama kayak tata letak di alat
+const KEYS = ['z','x','c','v','a','s','d','f','q','w','e','r','1','2','3','4'];
+const ROWS = [[12,13,14,15], [8,9,10,11], [4,5,6,7], [0,1,2,3]];
+const HUES = [320, 275, 200, 160, 45, 5];
+const MODE_TAG = { oneshot: '1x', loop: 'loop', hold: 'tahan' };
+// Fade per pad (kayak di Stream Deck). Lamanya 1,5 detik; suara pendek fade-nya ikut dipendekin.
+const FADE_SEC = 1.5;
+const FADE_TAG = { none: '', in: ' ↗', out: ' ↘', inout: ' ↗↘' };
+const FADE_HINT = {
+  none: 'Langsung bunyi penuh, berhentinya juga langsung.',
+  in: 'Suara naik pelan-pelan pas mulai (±1,5 detik).',
+  out: 'Suara turun pelan-pelan pas dihentiin, dan pas mau habis (±1,5 detik).',
+  inout: 'Naik pelan-pelan pas mulai, turun pelan-pelan pas dihentiin atau mau habis (±1,5 detik).',
+};
+const MODE_HINT = {
+  oneshot: 'Main sampai habis. Pencet lagi pas masih bunyi = berhenti.',
+  loop: 'Pencet sekali = muter terus. Pencet lagi = berhenti.',
+  hold: 'Bunyi selama pad ditahan, lepas = berhenti.',
+};
+
+const $ = s => document.querySelector(s);
+const keyOf = (bank, i) => bank + i;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function defaultSlot(bank, i) {
+  // SMC-PAD: PAD BANK A ngirim note 36–51, PAD BANK B ngirim 52–67 (PAD1 = 52).
+  // Layar otomatis ngikutin bank yang lagi aktif di alat. Kalau beda, pakai "Mapping pad".
+  return { name: '', mode: 'oneshot', fade: 'none', vol: 1, hue: 320, hasAudio: false,
+           midi: { ch: null, note: (bank === 'A' ? 36 : 52) + i } };
+}
+function defaultState() {
+  const pads = {};
+  BANKS.forEach(b => { pads[b] = Array.from({ length: 16 }, (_, i) => defaultSlot(b, i)); });
+  return { bank: 'A', master: 0.9, exclusive: false, velocity: false,
+           outputId: 'default', monitorId: '', midiInput: '', midiSource: 'km', tech: false, mapVer: 3, pads };
+}
+function loadState() {
+  const d = defaultState();
+  try {
+    const s = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
+    if (!s) return d;
+    const out = { ...d, ...s, pads: d.pads };
+    BANKS.forEach(b => {
+      if (Array.isArray(s.pads?.[b])) s.pads[b].slice(0, 16).forEach((sl, i) => {
+        if (!sl || typeof sl !== 'object') return;
+        const d0 = d.pads[b][i], o = { ...d0, ...sl };
+        // Nilai rusak (misal dari backup yang diutak-atik): balikin ke normal, biar pad-nya gak diem / error.
+        o.vol = Number.isFinite(+o.vol) ? Math.min(1.5, Math.max(0, +o.vol)) : d0.vol;
+        o.hue = Number.isFinite(+o.hue) ? +o.hue : d0.hue;
+        if (!Object.hasOwn(MODE_HINT, o.mode)) o.mode = d0.mode;
+        if (!Object.hasOwn(FADE_TAG, o.fade)) o.fade = d0.fade;
+        if (typeof o.name !== 'string') o.name = '';
+        o.hasAudio = !!o.hasAudio;
+        out.pads[b][i] = o;
+      });
+    });
+    if (!BANKS.includes(out.bank)) out.bank = 'A';
+    if (!Number.isFinite(out.master)) out.master = 0.9;   // volume rusak (misal kesimpen null) → balik normal
+    out.master = Math.min(1, Math.max(0, out.master));
+    if (out.midiSource !== 'chrome') out.midiSource = 'km';
+    // Setelan dari versi sebelumnya: note Bank B salah (kosong / 36–51). Reset sekali ke 52–67.
+    // Bank A: pad yang note-nya kosong dibalikin ke 36–51. Suara, nama, mode gak diubah.
+    if (!(s.mapVer >= 3)) {
+      out.pads.B.forEach((sl, i) => { sl.midi = { ch: null, note: 52 + i }; });
+      out.pads.A.forEach((sl, i) => {
+        if (!sl.midi && !out.pads.A.some(o => o.midi?.note === 36 + i)) sl.midi = { ch: null, note: 36 + i };
+      });
+      out.mapVer = 3;
+    }
+    return out;
+  } catch { return d; }
+}
+let state = loadState();
+// true = tab ini yang lagi megang soundboard. Tab yang nunggu giliran gak boleh nyimpen apa-apa
+// (setelannya bisa udah basi) dan gak boleh bunyi.
+let active = false;
+let started = false;   // udah mulai (dapet giliran tab & nyambungin semuanya)
+const save =() => { if (!active) return; try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch {} };
+let saveTimer;
+const saveSoon = () => { clearTimeout(saveTimer); saveTimer = setTimeout(save, 300); };
+// Tab ditutup / dibekukan Chrome: simpen perubahan yang masih nunggu, jangan sampai ilang.
+const flushSave = () => { if (!active) return; clearTimeout(saveTimer); save(); };
+window.addEventListener('pagehide', flushSave);
+document.addEventListener('freeze', flushSave);
+
+// ---------- penyimpanan file audio (IndexedDB) ----------
+const idb = (() => {
+  let dbp;
+  // Kalau database sempet gagal kebuka / ketutup, percobaan berikutnya buka ulang (gak nyangkut error terus).
+  const open = () => dbp ??= new Promise((res, rej) => {
+    const r = indexedDB.open('mvave-soundboard', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('audio');
+    r.onsuccess = () => {
+      const db = r.result;
+      db.onclose = () => { dbp = null; };
+      db.onversionchange = () => { db.close(); dbp = null; };
+      res(db);
+    };
+    r.onerror = () => { dbp = null; rej(r.error); };
+  });
+  const tx = async (mode, fn) => {
+    const db = await open();
+    return new Promise((res, rej) => {
+      let t;
+      try { t = db.transaction('audio', mode); } catch (e) { dbp = null; rej(e); return; }
+      const req = fn(t.objectStore('audio'));
+      t.oncomplete = () => res(req.result);
+      t.onerror = t.onabort = () => rej(t.error);
+    });
+  };
+  return {
+    get: k => tx('readonly', s => s.get(k)),
+    set: (k, v) => tx('readwrite', s => s.put(v, k)),
+    del: k => tx('readwrite', s => s.delete(k)),
+    // Ganti semua isi sekaligus, satu transaksi: berhasil semua, atau gak berubah sama sekali.
+    replaceAll: entries => tx('readwrite', s => { let r = s.clear(); for (const [k, v] of entries) r = s.put(v, k); return r; }),
+  };
+})();
+
+// ---------- audio ----------
+const buffers = new Map();   // 'A0' -> AudioBuffer
+const voices = new Map();    // 'A0' -> suara yang lagi main
+let main = null, monitor = null, voiceSeq = 0;
+
+function makeOut(sinkId) {
+  const ctx = new AudioContext({ latencyHint: 'interactive' });
+  const master = ctx.createGain();
+  master.gain.value = state.master;
+  master.connect(ctx.destination);
+  ctx.addEventListener('statechange', updateAudioBanner);
+  const out = { ctx, master, sinkFailed: false };
+  // Speaker/headset yang dipakai ilang di tengah jalan: tandain, nanti dipasang ulang pas nyambung lagi.
+  ctx.addEventListener('error', () => { out.sinkFailed = true; });
+  applySink(out, sinkId);
+  return out;
+}
+// quiet = percobaan otomatis (jangan munculin pesan kalau gagal).
+// force = pasang ulang walau id-nya sama (abis device-nya ilang terus nyambung lagi).
+async function applySink(out, sinkId, { quiet = false, force = false } = {}) {
+  if (!out || typeof out.ctx.setSinkId !== 'function') return;
+  const id = !sinkId || sinkId === 'default' ? '' : sinkId;
+  try {
+    if (force && id) await out.ctx.setSinkId('');
+    await out.ctx.setSinkId(id);
+    out.sinkFailed = false;
+  } catch (e) {
+    out.sinkFailed = true;
+    if (!quiet) toast('Gagal pindah output (' + e.name + '). Klik "Tampilkan nama device" terus pilih lagi.');
+  }
+}
+const outs = () => [main, monitor].filter(Boolean);
+function wake() { outs().forEach(o => { if (o.ctx.state === 'suspended') o.ctx.resume(); }); }
+function updateAudioBanner() { $('#audioBanner').hidden = !main || main.ctx.state === 'running'; }
+
+// Potongan suara per pad (detik). trimEnd kosong = sampai habis. Potongan yang kependekan dianggap gak ada.
+const MIN_TRIM = 0.05;
+function trimOf(slot, dur) {
+  let a = Number(slot.trimStart) || 0, b = Number(slot.trimEnd) || 0;
+  a = Math.min(Math.max(0, a), dur);
+  b = b > 0 ? Math.min(b, dur) : dur;
+  if (b - a < MIN_TRIM) { a = 0; b = dur; }
+  return [a, b];
+}
+const isTrimmed = (slot, dur) => { const [a, b] = trimOf(slot, dur); return a > 0.005 || b < dur - 0.005; };
+const fmtT = x => { const m = Math.floor(x / 60); return m + ':' + (x - m * 60).toFixed(2).padStart(5, '0'); };
+const fmtShort = x => Math.floor(x / 60) + ':' + String(Math.floor(x % 60)).padStart(2, '0');
+
+function play(bank, i, vel = 127) {
+  if (!active) return false;   // tab ini lagi gak megang soundboard
+  const k = keyOf(bank, i);
+  const slot = state.pads[bank][i];
+  flash(k);
+  const buf = buffers.get(k);
+  if (!buf) return false;
+  wake();
+  // Audio masih "tidur" (halaman belum pernah diklik) dan pencetannya dari pad MIDI: jangan diantre,
+  // nanti semua bunyi barengan pas klik pertama. Klik/keyboard tetap jalan karena itu dihitung interaksi.
+  if (main.ctx.state !== 'running' && !(navigator.userActivation && navigator.userActivation.isActive)) {
+    updateAudioBanner();
+    toastOnce('Audio belum nyala. Klik halaman soundboard sekali dulu.');
+    return true;
+  }
+  if (voices.has(k)) {
+    stopVoice(k);
+    // Loop & Sekali main: pencet lagi pas masih bunyi = matiin. Tahan: mulai ulang (lepas udah ngematiin).
+    if (slot.mode === 'loop' || slot.mode === 'oneshot') return true;
+  }
+  if (state.exclusive) [...voices.keys()].forEach(o => stopVoice(o));
+  // Kekuatan pencet (kalau dipakai). Volume pad dipisah di node sendiri (pv), biar bisa diubah pas lagi bunyi.
+  const gain = state.velocity ? Math.max(0.05, vel / 127) : 1;
+  const loop = slot.mode === 'loop';
+  const fade = FADE_TAG[slot.fade] !== undefined ? slot.fade : 'none';
+  const fadeIn = fade === 'in' || fade === 'inout', fadeOut = fade === 'out' || fade === 'inout';
+  const [ts, te] = trimOf(slot, buf.duration), len = te - ts;   // bagian yang dimainin
+  const fd = Math.min(FADE_SEC, len * 0.4);   // suara pendek: fade-nya maksimal 40% panjang bagiannya
+  const id = ++voiceSeq;
+  const nodes = outs().map(o => {
+    const src = o.ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = loop;
+    if (loop) { src.loopStart = ts; src.loopEnd = te; }   // loop muter di antara mulai & selesai
+    const g = o.ctx.createGain();   // naik-turun fade
+    const pv = o.ctx.createGain();  // volume pad
+    pv.gain.value = slot.vol;
+    const t = o.ctx.currentTime;
+    // .value diisi 0 juga: kalau pad-nya langsung distop (beberapa milidetik), stopVoice baca .value,
+    // dan sebelum mesin audio sempet jalan nilainya masih 1 (bawaan) → bunyi "blep" keras.
+    if (fadeIn) { g.gain.value = 0; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + fd); }
+    else g.gain.value = gain;
+    // Fade out di ujung suara (kalau bukan loop): turun pelan-pelan sebelum habis.
+    if (fadeOut && !loop) {
+      const end = t + len;
+      g.gain.setValueAtTime(gain, end - fd);
+      g.gain.linearRampToValueAtTime(0, end);
+    }
+    src.connect(g);
+    g.connect(pv);
+    pv.connect(o.master);
+    if (loop) src.start(t, ts); else src.start(t, ts, len);
+    return { src, g, pv, ctx: o.ctx };
+  });
+  nodes[0].src.onended = () => { if (voices.get(k)?.id === id) { voices.delete(k); wakeTick(); } };
+  voices.set(k, { id, nodes, loop, dur: len, off: ts, t0: performance.now(), fadeOut: fadeOut ? fd : 0 });
+  wakeTick();
+  return true;
+}
+// Volume pad diubah pas suaranya lagi main: langsung ikut (digeser halus, biar gak bunyi "klik").
+function setVoiceVol(k, v) {
+  const voice = voices.get(k);
+  if (voice) voice.nodes.forEach(({ pv, ctx }) => pv.gain.setTargetAtTime(v, ctx.currentTime, 0.015));
+}
+// fade = lama turunnya (detik). Kosong = ikut setelan pad (fade out ±1,5 detik, atau cepet 0,03 detik).
+const tails = new Set();   // suara yang udah distop tapi masih fade out
+function fadeNodes(nodes, f) {
+  nodes.forEach(({ src, g, ctx }) => {
+    try {
+      const t = ctx.currentTime;
+      // Mulai turun dari volume yang lagi kedengeran sekarang (walau lagi di tengah fade in).
+      // (cancelAndHoldAtTime di Chrome salah ngitung kalau fade in-nya udah kelar: volumenya loncat turun dulu.)
+      const now = g.gain.value;
+      g.gain.cancelScheduledValues(t);
+      g.gain.setValueAtTime(now, t);
+      g.gain.linearRampToValueAtTime(0, t + f);
+      src.stop(t + f + 0.01);
+    } catch {}
+  });
+}
+function stopVoice(k, fade = null) {
+  const v = voices.get(k);
+  if (!v) return;
+  voices.delete(k);
+  wakeTick();   // un-light the pad right away, don't wait for the next slow redraw
+  const f = fade != null ? fade : (v.fadeOut || 0.03);
+  fadeNodes(v.nodes, f);
+  if (f > 0.1) { tails.add(v.nodes); setTimeout(() => tails.delete(v.nodes), (f + 0.2) * 1000); }
+}
+// Stop semua (fade out-nya ikut setelan pad). Dipencet lagi pas yang kesisa tinggal fade out: langsung dibungkam.
+function stopAll() {
+  if (!voices.size) { tails.forEach(n => fadeNodes(n, 0.03)); tails.clear(); return; }
+  [...voices.keys()].forEach(k => stopVoice(k));
+}
+// Sumber MIDI putus (Knob Mixer mati / jalur alat ilang): pad mode "tahan" gak bakal dapet kabar "dilepas",
+// jadi dimatiin sekarang biar gak bunyi terus sampai habis.
+function stopHeld() {
+  [...voices.keys()].forEach(k => {
+    const s = state.pads[k[0]]?.[+k.slice(1)];
+    if (s && s.mode === 'hold') stopVoice(k);
+  });
+}
+
+// fromKnob = perubahannya dateng dari knob lewat Knob Mixer, jadi gak perlu dilaporin balik.
+function setMaster(v, fromKnob = false) {
+  v = Number(v);
+  if (!Number.isFinite(v)) return;
+  state.master = Math.min(1, Math.max(0, v));
+  outs().forEach(o => o.master.gain.setTargetAtTime(state.master, o.ctx.currentTime, 0.01));
+  $('#master').value = state.master;
+  $('#masterVal').textContent = Math.round(state.master * 100) + '%';
+  saveSoon();
+  if (!fromKnob) kmSend({ t: 'soundboard', v: state.master });
+}
+
+const isAudio = f => f.type.startsWith('audio/') || /\.(mp3|wav|ogg|oga|m4a|aac|flac|webm|opus)$/i.test(f.name);
+
+// Batas biar tab gak kehabisan memori: file audio dibongkar jadi data mentah yang jauh lebih gede
+// (1 menit stereo ≈ 23 MB). Total semua pad juga dibatasi, biar tab gak crash.
+const MAX_FILE_MB = 100, MAX_MINUTES = 15, MAX_TOTAL_MB = 1200;   // 100 MB fits ~10 min of uncompressed WAV
+const bufBytes = b => b.length * b.numberOfChannels * 4;
+const usedBytes = (skip = null) => { let n = 0; buffers.forEach((b, k) => { if (k !== skip) n += bufBytes(b); }); return n; };
+// Panjang lagu dibaca dari info file-nya aja (gak dibongkar), biar file kepanjangan ditolak sebelum makan memori.
+function probeDuration(file) {
+  return new Promise(res => {
+    const url = URL.createObjectURL(file), a = new Audio();
+    let t = 0;
+    const done = d => { clearTimeout(t); a.onloadedmetadata = a.onerror = null; a.removeAttribute('src'); a.load(); URL.revokeObjectURL(url); res(d); };
+    t = setTimeout(() => done(NaN), 5000);
+    a.preload = 'metadata';
+    a.onloadedmetadata = () => done(a.duration);
+    a.onerror = () => done(NaN);
+    a.src = url;
+  });
+}
+
+async function loadAudio(bank, i, file) {
+  const k = keyOf(bank, i);
+  if (file.size > MAX_FILE_MB * 1024 * 1024) {
+    toast(`"${file.name}" kegedean (lebih dari ${MAX_FILE_MB} MB). Potong dulu atau pakai versi yang lebih kecil.`);
+    return false;
+  }
+  const tooLong = () => toast(`"${file.name}" kepanjangan (lebih dari ${MAX_MINUTES} menit). Potong dulu biar soundboard tetap enteng.`);
+  const tooMuch = () => toast(`Memori soundboard udah hampir penuh. Hapus suara yang panjang-panjang dulu, baru masukin "${file.name}".`);
+  const dur = await probeDuration(file);
+  if (Number.isFinite(dur)) {
+    if (dur > MAX_MINUTES * 60) { tooLong(); return false; }
+    if (usedBytes(k) + dur * main.ctx.sampleRate * 2 * 4 > MAX_TOTAL_MB * 1048576) { tooMuch(); return false; }
+  }
+  let buf;
+  try { buf = await main.ctx.decodeAudioData(await file.arrayBuffer()); }
+  catch { toast(`"${file.name}" gak bisa dibaca. Coba format mp3, wav, atau ogg.`); return false; }
+  if (buf.duration > MAX_MINUTES * 60) { tooLong(); return false; }
+  if (usedBytes(k) + bufBytes(buf) > MAX_TOTAL_MB * 1048576) { tooMuch(); return false; }
+  try { await idb.set(k, file); }
+  catch {
+    // File lama di penyimpanan jangan dibiarin (nanti pas refresh malah bunyi suara lama dengan nama baru).
+    try { await idb.del(k); } catch {}
+    toast('Suara masuk, tapi gak bisa disimpen. Bakal ilang pas halaman di-refresh.');
+  }
+  stopVoice(k);
+  buffers.set(k, buf);
+  const slot = state.pads[bank][i];
+  slot.hasAudio = true;
+  delete slot.broken;
+  delete slot.trimStart; delete slot.trimEnd;   // file baru: potongan lama gak berlaku
+  slot.name = file.name.replace(/\.[^.]+$/, '').slice(0, 40);
+  save();
+  render();
+  return true;
+}
+async function clearAudio(bank, i) {
+  const k = keyOf(bank, i);
+  stopVoice(k);
+  buffers.delete(k);
+  try { await idb.del(k); } catch {}
+  Object.assign(state.pads[bank][i], { hasAudio: false, name: '' });
+  delete state.pads[bank][i].broken;
+  delete state.pads[bank][i].trimStart; delete state.pads[bank][i].trimEnd;
+  save();
+  render();
+}
+// Masukin file / isi suara contoh dijalanin antre satu-satu, biar dua drop yang cepet gak rebutan pad kosong.
+let fileQueue = Promise.resolve();
+function enqueue(fn) {
+  const p = fileQueue.then(() => fn(), () => fn());
+  fileQueue = p.catch(() => {});
+  return p;
+}
+function addFiles(files, bank, startIdx = null) {
+  if (!active) { toast('Soundboard lagi dipakai di tab lain. Pindah ke tab itu dulu.'); return Promise.resolve(); }
+  const snapshot = [...(files || [])];   // daftar file dari drag & drop cuma valid sebentar: salin sekarang
+  return enqueue(() => addFilesNow(snapshot, bank, startIdx));
+}
+async function addFilesNow(files, bank, startIdx) {
+  const list = [...(files || [])].filter(isAudio);
+  if (!list.length) { if (files?.length) toast('Itu bukan file audio.'); return; }
+  const slots = state.pads[bank];
+  const targets = startIdx != null ? [startIdx] : [];
+  for (let i = 0; i < 16 && targets.length < list.length; i++) {
+    if (!slots[i].hasAudio && !targets.includes(i)) targets.push(i);
+  }
+  let ok = 0;
+  for (let n = 0; n < targets.length; n++) if (await loadAudio(bank, targets[n], list[n])) ok++;
+  const left = list.length - targets.length;
+  if (left > 0) toast(`${left} file gak kebagian pad (bank ${bank} penuh). Pindah ke bank lain terus drop lagi.`);
+  else if (ok > 1) toast(`${ok} suara masuk ke bank ${bank}.`);
+}
+// Suara dimuat satu-satu (biar gak makan memori barengan). Pad cuma dianggap kosong kalau filenya
+// beneran gak ada di penyimpanan. Kalau gagal karena error sesaat, tandanya dibiarin & dicoba lagi pas refresh.
+// Kalau tab sempet crash pas lagi bongkar satu suara, suara itu dilewatin di pemuatan berikutnya
+// (biar halaman gak crash terus-terusan tiap dibuka). Penanda crash-nya disimpen di localStorage.
+const RESTORE_MARK = 'mvave-soundboard-restoring';
+// Halaman ditutup / di-refresh biasa (bukan crash) di tengah pemuatan: penandanya dibuang.
+window.addEventListener('pagehide', () => { try { localStorage.removeItem(RESTORE_MARK); } catch {} });
+async function restoreAudio(quiet = false) {
+  let failed = 0, missing = 0, skipped = 0, crashed = null;
+  try { crashed = localStorage.getItem(RESTORE_MARK); localStorage.removeItem(RESTORE_MARK); } catch {}
+  for (const b of BANKS) for (let i = 0; i < 16; i++) {
+    const s = state.pads[b][i], k = keyOf(b, i);
+    if (!s.hasAudio || buffers.has(k)) continue;
+    if (k === crashed) { s.broken = true; save(); }
+    if (s.broken) { skipped++; continue; }
+    let blob;
+    try { blob = await idb.get(k); } catch { failed++; continue; }
+    if (!blob) { s.hasAudio = false; missing++; continue; }
+    try {
+      try { localStorage.setItem(RESTORE_MARK, k); } catch {}
+      const buf = await main.ctx.decodeAudioData(await blob.arrayBuffer());
+      if (usedBytes() + bufBytes(buf) > MAX_TOTAL_MB * 1048576) { skipped++; continue; }
+      buffers.set(k, buf);
+    }
+    catch { failed++; }
+    finally { try { localStorage.removeItem(RESTORE_MARK); } catch {} }
+  }
+  if (missing) save();
+  if (quiet) {}
+  else if (failed) toast(`${failed} suara gagal dimuat. Coba refresh halaman (F5).`);
+  else if (skipped) toast(`${skipped} suara gak dimuat (kepanjangan / bikin crash). Buka pad-nya terus pilih file yang lebih pendek.`);
+  render();
+  return { failed, skipped };
+}
+
+// ---------- suara contoh (dibikin langsung di browser) ----------
+function noise(c, dur) {
+  const b = c.createBuffer(1, Math.ceil(c.sampleRate * dur), c.sampleRate);
+  const d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const s = c.createBufferSource();
+  s.buffer = b;
+  return s;
+}
+function env(c, t0, peak, end) {
+  const g = c.createGain();
+  g.gain.setValueAtTime(0.0001, 0);
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(peak, t0 + 0.003);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + end);
+  return g;
+}
+function filt(c, type, freq, q = 0.7) { const f = c.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q; return f; }
+function tom(c, t, f1, f2, peak, dec) {
+  const o = c.createOscillator();
+  o.frequency.setValueAtTime(f1, t);
+  o.frequency.exponentialRampToValueAtTime(f2, t + dec * 0.8);
+  o.connect(env(c, t, peak, dec)).connect(c.destination);
+  o.start(t); o.stop(t + dec + 0.02);
+}
+const SYNTHS = {
+  'Kick': [0.6, c => tom(c, 0, 160, 42, 1, 0.5)],
+  'Snare': [0.35, c => {
+    const n = noise(c, 0.35); n.connect(filt(c, 'highpass', 1200)).connect(env(c, 0, 0.8, 0.22)).connect(c.destination); n.start(0);
+    tom(c, 0, 220, 130, 0.5, 0.12);
+  }],
+  'Hi-hat': [0.15, c => {
+    const n = noise(c, 0.15); n.connect(filt(c, 'highpass', 7000)).connect(env(c, 0, 0.6, 0.07)).connect(c.destination); n.start(0);
+  }],
+  'Clap': [0.45, c => {
+    [0, 0.012, 0.026].forEach((t, j) => {
+      const n = noise(c, 0.45);
+      n.connect(filt(c, 'bandpass', 1400, 0.9)).connect(env(c, t, 0.9, j === 2 ? 0.3 : 0.011)).connect(c.destination);
+      n.start(t);
+    });
+  }],
+  'Ding': [1.6, c => {
+    [[1318.5, 0.5, 1.5], [2637, 0.15, 0.6]].forEach(([f, p, d]) => {
+      const o = c.createOscillator(); o.frequency.value = f;
+      o.connect(env(c, 0, p, d)).connect(c.destination); o.start(0); o.stop(d);
+    });
+  }],
+  'Tada': [1.2, c => {
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, j) => {
+      const t = j * 0.09, o = c.createOscillator(); o.type = 'triangle'; o.frequency.value = f;
+      o.connect(env(c, t, 0.35, j === 3 ? 1.0 : 0.3)).connect(c.destination); o.start(t); o.stop(t + 1.05);
+    });
+  }],
+  'Buzzer salah': [0.95, c => {
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, 0);
+    g.gain.exponentialRampToValueAtTime(0.3, 0.01);
+    g.gain.setValueAtTime(0.3, 0.75);
+    g.gain.exponentialRampToValueAtTime(0.0001, 0.9);
+    const lp = filt(c, 'lowpass', 1400);
+    lp.connect(g).connect(c.destination);
+    [['sawtooth', 98], ['square', 103]].forEach(([type, f]) => {
+      const o = c.createOscillator(); o.type = type; o.frequency.value = f; o.connect(lp); o.start(0); o.stop(0.92);
+    });
+  }],
+  'Ba-dum-tss': [1.7, c => {
+    tom(c, 0, 190, 125, 0.8, 0.25);
+    tom(c, 0.22, 135, 88, 0.9, 0.3);
+    const n = noise(c, 1.2); n.connect(filt(c, 'highpass', 5000)).connect(env(c, 0.5, 0.45, 1.15)).connect(c.destination); n.start(0.5);
+  }],
+};
+function toWav(buf) {
+  const ch = buf.numberOfChannels, len = buf.length, sr = buf.sampleRate;
+  const dv = new DataView(new ArrayBuffer(44 + len * ch * 2));
+  const w = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); dv.setUint32(4, 36 + len * ch * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+  dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, ch, true);
+  dv.setUint32(24, sr, true); dv.setUint32(28, sr * ch * 2, true); dv.setUint16(32, ch * 2, true);
+  dv.setUint16(34, 16, true); w(36, 'data'); dv.setUint32(40, len * ch * 2, true);
+  const data = [...Array(ch)].map((_, c) => buf.getChannelData(c));
+  let o = 44;
+  for (let i = 0; i < len; i++) for (let c = 0; c < ch; c++) {
+    const s = Math.max(-1, Math.min(1, data[c][i]));
+    dv.setInt16(o, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+    o += 2;
+  }
+  return new Blob([dv], { type: 'audio/wav' });
+}
+function fillDemo() { return enqueue(fillDemoNow); }
+async function fillDemoNow() {
+  const bank = state.bank, slots = state.pads[bank];
+  let placed = 0;
+  for (const [name, [dur, build]] of Object.entries(SYNTHS)) {
+    const i = slots.findIndex(s => !s.hasAudio);
+    if (i < 0) break;
+    const c = new OfflineAudioContext(1, Math.ceil(44100 * dur), 44100);
+    build(c);
+    const buf = await c.startRendering();
+    if (await loadAudio(bank, i, new File([toWav(buf)], name + '.wav', { type: 'audio/wav' }))) placed++;
+  }
+  toast(placed ? `${placed} suara contoh masuk ke bank ${bank}. Coba pencet pad-nya!` : `Bank ${bank} udah penuh.`);
+}
+
+// ---------- MIDI ----------
+let learn = null;    // { type: 'pad', bank, i } | { type: 'knob' }
+let wizard = null;   // { bank, i }
+
+// ---------- satu tanda status di kanan atas ----------
+// Gabungan status Knob Mixer + controller. Detail teknisnya (nama jalur MIDI dll) ada di Setelan → Lanjutan.
+const status = { midiCls: '', midiText: 'Nyari controller…', blocked: false };
+function setMidi(cls, text) {
+  status.midiCls = cls;
+  status.midiText = text;
+  $('#midiDetail').textContent = text;
+  renderStatus();
+}
+function renderStatus() {
+  const kmOk = !!(km.authed && km.state);
+  let kind = '', text, target = '#midiCard';
+  if (status.blocked) { kind = 'err'; text = 'Lagi dipakai di tab lain'; target = ''; }
+  else if (!started) { text = 'Nyiapin…'; target = ''; }
+  else if (state.midiSource === 'km' && !kmOk) {
+    target = '#kmCard';
+    if (km.denied) { kind = 'err'; text = 'Knob Mixer nolak soundboard ini'; }
+    else if (km.pending) { kind = 'wait'; text = 'Klik "Yes" di jendela Knob Mixer'; }
+    else if (km.ws) { kind = 'wait'; text = 'Nyambungin ke Knob Mixer…'; }
+    else { kind = 'err'; text = 'Knob Mixer belum jalan'; }
+  } else if (status.midiCls === 'on') { kind = 'ok'; text = '✓ Siap dipakai'; target = ''; }
+  else if (status.midiCls === 'err') { kind = 'err'; text = 'Ada masalah sama MIDI'; }
+  else { kind = 'wait'; text = 'Colok controller-nya dulu'; }
+  const pill = $('#statusPill');
+  pill.className = 'pill' + (kind ? ' ' + kind : '');
+  $('#statusDot').className = 'dot' + (kind === 'ok' ? ' on' : kind ? ' ' + kind : '');
+  $('#statusText').textContent = text;
+  pill.dataset.target = target;
+  pill.title = [status.midiText, kmOk ? 'Knob Mixer nyambung' : 'Knob Mixer belum nyambung',
+                target ? 'Klik buat lihat detail & cara benerinnya' : ''].filter(Boolean).join('\n');
+}
+// Akses MIDI diminta sekali aja. Minta ulang bikin akses lama tetap hidup, jadi tiap pencetan kebaca dobel.
+let midiBind = null, midiAccess = null, midiNames = null, midiBindTimer = 0;
+// Daftar input MIDI yang lagi nyambung (dari Chrome atau dari Knob Mixer) → kotak "Dengerin dari" + tanda di kanan atas.
+function showMidiInputs(names, force = false) {
+  const had = midiNames;
+  midiNames = names;
+  const changed = !had || had.join('\n') !== names.join('\n');
+  if (had && names.some(n => !had.includes(n) && /smc-pad/i.test(n))) toastOnce('🎹 Controller nyambung lagi. Pad siap dipencet.');
+  if (had && had.some(n => !names.includes(n))) stopHeld();   // ada jalur yang ilang
+  if (changed) noteOwner.clear();   // jalur berubah: lupain "pemegang" note yang lama
+  const sel = $('#midiIn');
+  const keep = state.midiInput;
+  if (changed || force) {
+    sel.innerHTML = '<option value="">Semua input</option>' +
+      [...new Set([...names, ...(keep ? [keep] : [])])].map(n => `<option value="${esc(n)}">${esc(n)}${names.includes(n) ? '' : ' (lagi gak nyambung)'}</option>`).join('');
+    sel.value = keep;
+  }
+  if (!names.length) { setMidi('', 'Controller belum kedeteksi. Colok USB-nya / nyalain Bluetooth-nya.'); return; }
+  if (keep && !names.includes(keep)) {
+    setMidi('err', `Input "${keep}" lagi gak nyambung. Pilih "Semua input" di Setelan → Lanjutan.`);
+    return;
+  }
+  const lead = keep ? keep : (names.find(n => /smc-pad/i.test(n) && !/^(midi(in|out)\d|bome)/i.test(n)) || names[0]);
+  const more = keep ? '' : names.length > 1 ? ` (+${names.length - 1} input lain)` : '';
+  setMidi('on', 'Nyambung: ' + lead + more);
+}
+// Mode "Lewat Knob Mixer": Chrome gak nyentuh MIDI sama sekali. Knob Mixer yang dengerin alatnya
+// dan ngoper tiap pencetan pad ke sini. Dicabut-colok pun Chrome aman.
+function kmMidiStatus(force = false) {
+  if (state.midiSource !== 'km' || !started) return;
+  if (!km.authed) {
+    midiNames = null;   // pas Knob Mixer nyambung lagi, jangan dikira controller-nya baru dicolok
+    setMidi('err', km.denied ? 'Knob Mixer nolak soundboard ini (lihat Setelan)'
+      : km.pending ? 'Izinin soundboard di jendela Knob Mixer dulu'
+      : 'Knob Mixer belum jalan, pad belum bisa bunyi');
+    return;
+  }
+  if (!km.state) return;
+  showMidiInputs(Array.isArray(km.state.ports) ? km.state.ports.filter(p => typeof p === 'string') : [], force);
+}
+function renderMidiSrc() {
+  $('#midiSrc').value = state.midiSource;
+  $('#midiReconnect').hidden = state.midiSource !== 'chrome';
+}
+async function initMIDI() {
+  if (!navigator.requestMIDIAccess) { setMidi('err', 'Browser ini gak support MIDI. Buka pakai Chrome atau Edge.'); return; }
+  try {
+    const access = await navigator.requestMIDIAccess();
+    midiAccess = access;
+    midiBind = () => {
+      if (midiAccess !== access) return;   // akses lama (abis "Sambung ulang"): udah gak dipakai
+      const names = [];
+      access.inputs.forEach(inp => {
+        inp.onmidimessage = onMidi;
+        if (inp.state === 'connected') {
+          names.push(inp.name);
+          // Alat yang dicolok lagi: pastiin jalurnya kebuka lagi, jangan nunggu Chrome.
+          if (inp.connection !== 'open') inp.open().catch(() => {});
+        }
+      });
+      showMidiInputs(names, true);
+    };
+    // Cabut/colok bikin kabar "statechange" dateng beruntun (satu per jalur). Tunggu sampai reda dulu.
+    access.onstatechange = () => { clearTimeout(midiBindTimer); midiBindTimer = setTimeout(midiBind, 250); };
+    midiBind();
+  } catch {
+    setMidi('err', 'Akses MIDI ditolak. Klik ikon di kiri address bar → izinkan MIDI, lalu refresh.');
+  }
+}
+// Cadangan kalau abis cabut-colok pad masih diem: lepas semua jalur lama, minta akses MIDI yang baru.
+async function reconnectMIDI() {
+  const old = midiAccess;
+  midiAccess = null;
+  midiNames = null;
+  clearTimeout(midiBindTimer);
+  if (old) {
+    old.onstatechange = null;
+    old.inputs.forEach(inp => { inp.onmidimessage = null; inp.close().catch(() => {}); });
+  }
+  noteOwner.clear();
+  setMidi('', 'Nyambungin ulang…');
+  await initMIDI();
+  if (midiAccess) toast('MIDI udah disambung ulang.');
+}
+let lastMsg = null;
+// Alat yang nyambung lewat USB + Bluetooth (atau lewat port virtual Bome) ngirim pencetan yang sama
+// lewat beberapa jalur, dan jalur Bluetooth bisa telat ratusan milidetik. Tiap note dipegang satu jalur
+// (buat pencet DAN lepas sekaligus): selama jalur itu masih aktif buat note tersebut, kiriman note yang
+// sama dari jalur lain diabaikan. Tanpa ini, satu pencetan kebaca dua kali dan pad mode Loop langsung mati lagi.
+const noteOwner = new Map();   // '10:36' -> { id, t }
+const NOTE_OWNER_MS = 2500;
+function fromOtherPort(key, id, now) {
+  const o = noteOwner.get(key);
+  if (o && o.id !== id && now - o.t < NOTE_OWNER_MS) return true;
+  noteOwner.set(key, { id, t: now });
+  return false;
+}
+function onMidi(e) {
+  const inp = e.currentTarget || e.target;
+  if (state.midiInput && inp.name !== state.midiInput) return;
+  const [st, d1 = 0, d2 = 0] = e.data;
+  if (st >= 0xF0) return;                       // clock & pesan sistem: abaikan
+  const now = performance.now(), cmd = st & 0xF0, ch = (st & 0x0F) + 1;
+  const isOn = cmd === 0x90 && d2 > 0, isOff = cmd === 0x80 || (cmd === 0x90 && d2 === 0);
+  if (isOn || isOff) {
+    if (fromOtherPort(`${ch}:${d1}`, inp.id, now)) return;
+  } else {
+    // Pesan lain (knob dll): yang sama persis dari jalur lain dalam 30 ms = duplikat. Buang.
+    const sig = `${st}:${d1}:${d2}`;
+    if (lastMsg && lastMsg.sig === sig && lastMsg.id !== inp.id && now - lastMsg.t < 30) return;
+    lastMsg = { sig, id: inp.id, t: now };
+  }
+  midiFrom = inp.name;
+  if (isOn) noteOn(ch, d1, d2);
+  else if (isOff) noteOff(ch, d1);
+  else if (cmd === 0xB0) onCC(ch, d1, d2);
+}
+let midiFrom = '';
+const showLast = text => { $('#lastMsg').textContent = `${text} · ${midiFrom}`; };
+$('#midiIn').addEventListener('change', e => {
+  state.midiInput = e.target.value;
+  save();
+  if (!started) return;
+  if (state.midiSource === 'km') kmMidiStatus(true);
+  else if (midiBind && midiAccess) midiBind(); else initMIDI();
+});
+$('#midiReconnect').addEventListener('click', () => { if (started && state.midiSource === 'chrome') reconnectMIDI(); });
+$('#midiSrc').addEventListener('change', e => {
+  const v = e.target.value === 'chrome' ? 'chrome' : 'km';
+  if (v === state.midiSource) return;
+  state.midiSource = v;
+  save();
+  renderMidiSrc();
+  if (!started) return;
+  if (v === 'chrome') { kmSend({ t: 'midiSub', on: false }); midiNames = null; initMIDI(); }
+  else location.reload();   // Chrome udah sempet pegang MIDI: muat ulang biar Chrome bener-bener ngelepas
+});
+function findSlot(ch, note) {
+  let loose = null;
+  for (const b of BANKS) for (let i = 0; i < 16; i++) {
+    const m = state.pads[b][i].midi;
+    if (!m || m.note !== note) continue;
+    if (m.ch === ch) return { bank: b, i };
+    if (m.ch == null && !loose) loose = { bank: b, i };
+  }
+  return loose;
+}
+function assignNote(bank, i, ch, note) {
+  BANKS.forEach(b => state.pads[b].forEach(s => {
+    if (s.midi && s.midi.note === note && (s.midi.ch == null || s.midi.ch === ch)) s.midi = null;
+  }));
+  state.pads[bank][i].midi = { ch, note };
+  save();
+}
+function noteOn(ch, note, vel) {
+  showLast(`Note ${note} · vel ${vel} · ch ${ch}`);
+  if (wizard) {
+    // Pad yang udah dipasang di mapping ini kepencet lagi (atau mantul): abaikan, jangan dipindah ke pad berikutnya.
+    const used = `${ch}:${note}`;
+    if (wizard.used.has(used)) return;
+    wizard.used.add(used);
+    assignNote(wizard.bank, wizard.i, ch, note);
+    flash(keyOf(wizard.bank, wizard.i));
+    nextWizard();
+    return;
+  }
+  if (learn?.type === 'pad') {
+    const t = learn;
+    learn = null;
+    assignNote(t.bank, t.i, ch, note);
+    toast(`PAD ${t.i + 1} (bank ${t.bank}) sekarang nyambung ke note ${note}.`);
+    render(); refreshEditor();
+    return;
+  }
+  const f = findSlot(ch, note);
+  if (!f) { toastOnce(`Pad itu belum nyambung ke pad di layar (note ${note}). Pakai "Mapping pad" di Setelan buat nyetel.`); return; }
+  if (f.bank !== state.bank) { state.bank = f.bank; save(); render(); renderPanel(); }
+  if (!play(f.bank, f.i, vel)) {
+    toastOnce(state.pads[f.bank][f.i].hasAudio
+      ? `Suara PAD ${f.i + 1} bank ${f.bank} belum kemuat. Coba refresh halaman (F5).`
+      : `PAD ${f.i + 1} bank ${f.bank} masih kosong. Drop file audio ke situ.`);
+  }
+}
+function noteOff(ch, note) {
+  if (wizard || learn) return;
+  const f = findSlot(ch, note);
+  if (f && state.pads[f.bank][f.i].mode === 'hold') stopVoice(keyOf(f.bank, f.i));
+}
+// Knob diurus sama Knob Mixer (kotak Knob). Di sini cuma dicatat di "Sinyal terakhir".
+function onCC(ch, cc, val) {
+  showLast(`Knob/CC ${cc} · nilai ${val} · ch ${ch}`);
+}
+
+// ---------- wizard mapping ----------
+function startWizard() {
+  learn = null;
+  showView('main');   // pad yang lagi ditunggu ditandain di halaman Main
+  wizard = { bank: state.bank, i: 0, used: new Set() };
+  renderWizard(); render(); renderPanel();
+}
+function nextWizard() {
+  wizard.i++;
+  if (wizard.i >= 16) {
+    toast(`Mapping bank ${wizard.bank} beres! Coba pencet pad-nya.`);
+    wizard = null;
+  }
+  renderWizard(); render();
+}
+function stopWizard() { wizard = null; renderWizard(); render(); }
+function renderWizard() {
+  $('#wizardBanner').hidden = !wizard;
+  if (wizard) $('#wizText').innerHTML = `Mapping <b>bank ${wizard.bank}</b>: tekan <b>PAD${wizard.i + 1}</b> di controller <span class="muted">(${wizard.i + 1}/16)</span>`;
+}
+
+// ---------- tampilan ----------
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 3800);
+}
+const toastSeen = new Map();
+function toastOnce(msg) {
+  const now = Date.now();
+  if ((toastSeen.get(msg) || 0) > now - 4000) return;
+  toastSeen.set(msg, now);
+  toast(msg);
+}
+function flash(k) {
+  const el = document.querySelector(`.pad[data-key="${k}"]`);
+  if (!el) return;
+  el.classList.remove('hit');
+  void el.offsetWidth;
+  el.classList.add('hit');
+}
+function padHTML(bank, i) {
+  const s = state.pads[bank][i];
+  const learning = (wizard && wizard.bank === bank && wizard.i === i) ||
+                   (learn?.type === 'pad' && learn.bank === bank && learn.i === i);
+  // Tanda kecil di bawah nama: cara main (sekali main = gak usah ditandain), fade, & kalau suaranya rusak.
+  const chips = [];
+  if (s.hasAudio) {
+    if (s.mode === 'loop') chips.push('<span class="chip">⟳ Loop</span>');
+    if (s.mode === 'hold') chips.push('<span class="chip">Tahan</span>');
+    if (s.fade && s.fade !== 'none' && FADE_TAG[s.fade]) chips.push(`<span class="chip">Fade${FADE_TAG[s.fade]}</span>`);
+    const tb = buffers.get(keyOf(bank, i));
+    if (tb && isTrimmed(s, tb.duration)) { const [a, b] = trimOf(s, tb.duration); chips.push(`<span class="chip" title="Cuma bagian ini yang dimainin">✂ ${fmtShort(a)}–${fmtShort(b)}</span>`); }
+    if (s.broken) chips.push('<span class="chip warn">⚠ Ganti file</span>');
+  }
+  const note = s.midi ? `<span class="note tech-only">N${esc(s.midi.note)}</span>` : '';
+  return `<div class="pad${s.hasAudio ? ' filled' : ''}${learning ? ' learn' : ''}" role="button" tabindex="0"
+      data-i="${i}" data-key="${keyOf(bank, i)}" style="--h:${Number(s.hue) || 320}" aria-label="PAD ${i + 1}${s.hasAudio ? ': ' + esc(s.name) : ' kosong'}">
+    <div class="top"><span class="num">${i + 1}</span><kbd title="Tombol keyboard">${KEYS[i].toUpperCase()}</kbd></div>
+    ${s.hasAudio ? `<div class="name">${esc(s.name || 'Tanpa nama')}</div><div class="chips">${chips.join('')}${note}</div>`
+                 : `<div class="plus">+</div><div class="empty-hint">Klik / seret file ke sini</div>${note ? `<div class="chips">${note}</div>` : ''}`}
+    <button class="edit" type="button" data-edit="${i}" title="Ubah pad" aria-label="Ubah PAD ${i + 1}">✎</button>
+    <div class="bar"><i></i></div>
+  </div>`;
+}
+function render() {
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.bank === state.bank));
+  $('#grid').innerHTML = ROWS.flat().map(i => padHTML(state.bank, i)).join('');
+}
+function renderPanel() {
+  $('#master').value = state.master;
+  $('#masterVal').textContent = Math.round(state.master * 100) + '%';
+  $('#exclusive').checked = state.exclusive;
+  $('#velocity').checked = state.velocity;
+  $('#wizardBtn').textContent = `Mapping pad (Bank ${state.bank})`;
+  document.body.classList.toggle('tech', !!state.tech);
+  $('#techMode').checked = !!state.tech;
+}
+// Ganti halaman: Main (buat dipakai) / Setelan (jarang diubah). focusSel = langsung loncat ke kotak itu.
+let view = 'main';
+function showView(v, focusSel = '') {
+  view = v === 'settings' ? 'settings' : 'main';
+  $('#viewMain').hidden = view !== 'main';
+  $('#viewSettings').hidden = view !== 'settings';
+  const gear = $('#settingsBtn');
+  gear.textContent = view === 'settings' ? '← Balik ke pad' : '⚙';
+  gear.classList.toggle('back', view === 'settings');
+  gear.title = view === 'settings' ? 'Balik ke halaman pad' : 'Setelan';
+  const el = focusSel && $(focusSel);
+  if (el) {
+    if (el.tagName === 'DETAILS') el.open = true;
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } else window.scrollTo(0, 0);
+}
+const stopBtn = $('#stopAll');
+// Redraw loop runs only while something needs it (a sound playing or the pad editor open).
+// When everything is quiet it draws one cleanup frame and stops, so an idle page costs ~0 CPU/GPU
+// (the window keeps rendering even behind a game because of --disable-backgrounding-occluded-windows).
+// While sounds play, redraw only as often as the progress bars visibly move (the monitor may run at
+// 300 Hz; a 7-minute song moves its bar ~1 px every 3 s). wakeTick() forces an immediate redraw
+// whenever a pad starts or stops, so the pad lights up / goes dark without delay.
+let tickIdle = false, tickQueued = false, tickTimer = 0;
+function wakeTick() {
+  tickIdle = false;
+  if (tickTimer) { clearTimeout(tickTimer); tickTimer = 0; tickQueued = false; }
+  if (!tickQueued) { tickQueued = true; requestAnimationFrame(tick); }
+}
+// Milliseconds until the fastest progress bar moves about one pixel (between 30 and 4 redraws a second).
+function redrawGap() {
+  if (edit && dlg.open) return 33;   // editor playhead: keep it smooth
+  let ms = 250;
+  voices.forEach(v => { ms = Math.min(ms, v.dur * 1000 / 150); });
+  return Math.max(33, ms);
+}
+function tick() {
+  tickQueued = false;
+  let next = -1;   // -1 = stop the loop
+  try {
+    const busy = voices.size > 0 || !!(edit && dlg.open);
+    if (!busy && tickIdle) return;
+    tickIdle = !busy;
+    tickFrame();
+    next = busy ? redrawGap() : 0;   // not busy: one more pass, then it stops
+  } finally {
+    if (next >= 0) {
+      tickQueued = true;
+      if (next === 0) requestAnimationFrame(tick);
+      else tickTimer = setTimeout(() => { tickTimer = 0; requestAnimationFrame(tick); }, next);
+    }
+  }
+}
+function tickFrame() {
+  const now = performance.now();
+  document.querySelectorAll('#grid .pad').forEach(el => {
+    const v = voices.get(el.dataset.key);
+    el.classList.toggle('playing', !!v);
+    const bar = el.lastElementChild.firstElementChild;
+    if (v) {
+      let p = (now - v.t0) / 1000 / v.dur;
+      if (v.loop) p %= 1;
+      bar.style.transform = 'scaleX(' + Math.min(1, Math.max(0, p)) + ')';
+    } else bar.style.transform = '';
+  });
+  document.querySelectorAll('#tabs button').forEach(b => {
+    b.classList.toggle('busy', [...voices.keys()].some(k => k[0] === b.dataset.bank));
+  });
+  stopBtn.classList.toggle('live', voices.size > 0);   // merah nyala selama masih ada suara
+  if (edit && dlg.open) {
+    const ph = $('#trimPh'), v = voices.get(keyOf(edit.bank, edit.i)), b = buffers.get(keyOf(edit.bank, edit.i));
+    if (v && b) {
+      let p = (now - v.t0) / 1000;
+      p = v.loop ? p % v.dur : Math.min(p, v.dur);
+      ph.hidden = false;
+      ph.style.left = ((v.off + p) / b.duration * 100) + '%';
+    } else ph.hidden = true;
+  }
+}
+
+// ---------- editor pad ----------
+const dlg = $('#editor');
+let edit = null;
+$('#edHue').innerHTML = HUES.map(h => `<button type="button" data-hue="${h}" style="background:hsl(${h} 85% 60%)" aria-label="Warna"></button>`).join('');
+function openEditor(bank, i) {
+  edit = { bank, i };
+  refreshEditor();
+  if (!dlg.open) dlg.showModal();
+  wakeTick();
+  requestAnimationFrame(() => renderTrim());   // ukuran gelombang baru ketauan setelah editornya tampil
+}
+// Gelombang suara: puncak tiap kolom dihitung sekali per suara, terus disimpen.
+const peakCache = new WeakMap();
+function peaksOf(buf, cols) {
+  let c = peakCache.get(buf);
+  if (c && c.length === cols) return c;
+  c = new Float32Array(cols);
+  const n = buf.length, step = n / cols;
+  for (let ch = 0; ch < Math.min(2, buf.numberOfChannels); ch++) {
+    const d = buf.getChannelData(ch);
+    for (let x = 0; x < cols; x++) {
+      let m = 0;
+      const s1 = Math.min(n, Math.floor((x + 1) * step));
+      for (let i = Math.floor(x * step); i < s1; i += 4) { const v = Math.abs(d[i]); if (v > m) m = v; }
+      if (m > c[x]) c[x] = m;
+    }
+  }
+  peakCache.set(buf, c);
+  return c;
+}
+function renderTrim(updateInputs = true) {
+  if (!edit) return;
+  const buf = buffers.get(keyOf(edit.bank, edit.i));
+  $('#trimWrap').hidden = !buf;
+  if (!buf) return;
+  const s = edSlot(), dur = buf.duration, [a, b] = trimOf(s, dur);
+  const box = $('#trimBox'), cv = $('#trimWave');
+  const w = box.clientWidth, h = box.clientHeight, dpr = window.devicePixelRatio || 1;
+  if (w > 0 && h > 0) {
+    const sig = `${keyOf(edit.bank, edit.i)}|${buf.length}|${w}|${h}|${s.hue}`;
+    if (cv.dataset.sig !== sig) {
+      cv.dataset.sig = sig;
+      cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+      const g = cv.getContext('2d'), cols = Math.max(1, Math.round(w)), pk = peaksOf(buf, cols);
+      let top = 0;
+      for (let x = 0; x < cols; x++) if (pk[x] > top) top = pk[x];
+      const scale = top > 0 ? 1 / top : 1;
+      g.clearRect(0, 0, cv.width, cv.height);
+      g.fillStyle = `hsl(${Number(s.hue) || 320} 80% 62%)`;
+      for (let x = 0; x < cols; x++) {
+        const bh = Math.max(1, pk[x] * scale * (cv.height - 4 * dpr));
+        g.fillRect(x * dpr, (cv.height - bh) / 2, Math.max(1, dpr), bh);
+      }
+    }
+  }
+  const pa = a / dur * 100, pb = b / dur * 100;
+  $('#trimShadeL').style.cssText = `left:0;width:${pa}%`;
+  $('#trimShadeR').style.cssText = `left:${pb}%;right:0`;
+  $('#trimH0').style.left = pa + '%';
+  $('#trimH1').style.left = pb + '%';
+  $('#trimVal').textContent = `${fmtT(a)} – ${fmtT(b)} · ${(b - a).toFixed(2)} dtk`;
+  if (updateInputs) {
+    for (const [id, v] of [['#trimStart', a], ['#trimEnd', b]]) {
+      const el = $(id);
+      el.max = dur.toFixed(2);
+      if (document.activeElement !== el) el.value = v.toFixed(2);
+    }
+  }
+}
+function refreshEditor() {
+  if (!edit) return;
+  const { bank, i } = edit, s = state.pads[bank][i], buf = buffers.get(keyOf(bank, i));
+  $('#edTitle').textContent = `PAD${i + 1} · Bank ${bank}`;
+  if (document.activeElement !== $('#edName')) $('#edName').value = s.name;
+  $('#edFile').textContent = buf ? `Ada suara · ${buf.duration.toFixed(1)} detik` : 'Belum ada suara. Pilih file, atau tutup ini terus seret file ke pad-nya.';
+  $('#edPlay').disabled = $('#edClear').disabled = !buf;
+  document.querySelectorAll('#edMode button').forEach(b => b.classList.toggle('active', b.dataset.mode === s.mode));
+  $('#edModeHint').textContent = MODE_HINT[s.mode];
+  const fade = FADE_TAG[s.fade] !== undefined ? s.fade : 'none';
+  document.querySelectorAll('#edFade button').forEach(b => b.classList.toggle('active', b.dataset.fade === fade));
+  $('#edFadeHint').textContent = FADE_HINT[fade];
+  $('#edVol').value = s.vol;
+  $('#edVolVal').textContent = Math.round(s.vol * 100) + '%';
+  document.querySelectorAll('#edHue button').forEach(b => b.classList.toggle('active', +b.dataset.hue === s.hue));
+  const learning = learn?.type === 'pad' && learn.bank === bank && learn.i === i;
+  $('#edMidi').textContent = s.midi ? `Note ${s.midi.note}${s.midi.ch ? ' · ch ' + s.midi.ch : ''}` : 'Belum nyambung';
+  $('#edLearn').textContent = learning ? 'Tekan pad di controller…' : 'Pelajari dari pad';
+  $('#edUnmap').disabled = !s.midi;
+  renderTrim();
+}
+const edSlot = () => state.pads[edit.bank][edit.i];
+dlg.addEventListener('close', () => {
+  if (learn?.type === 'pad') learn = null;
+  edit = null;
+  render();
+});
+dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+$('#edName').addEventListener('input', e => { edSlot().name = e.target.value; saveSoon(); render(); });
+$('#edPick').addEventListener('click', () => $('#filePick').click());
+// Ganti / hapus suara dari editor ikut antre bareng pemuatan lain (biar gak rebutan sama suara yang lagi dimuat).
+$('#filePick').addEventListener('change', async e => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f || !edit || !active) return;
+  const { bank, i } = edit;
+  await enqueue(() => loadAudio(bank, i, f));
+  if (edit) refreshEditor();
+});
+$('#edPlay').addEventListener('click', () => play(edit.bank, edit.i));
+$('#edClear').addEventListener('click', async () => {
+  if (!edit || !active) return;
+  const { bank, i } = edit;
+  await enqueue(() => clearAudio(bank, i));
+  if (edit) refreshEditor();
+});
+$('#edMode').addEventListener('click', e => {
+  const b = e.target.closest('[data-mode]');
+  if (!b) return;
+  stopVoice(keyOf(edit.bank, edit.i));
+  edSlot().mode = b.dataset.mode;
+  save(); render(); refreshEditor();
+});
+$('#edFade').addEventListener('click', e => {
+  const b = e.target.closest('[data-fade]');
+  if (!b || !edit) return;
+  edSlot().fade = b.dataset.fade;
+  save(); render(); refreshEditor();
+});
+// Geser penanda: yang paling deket sama titik yang diklik ikut digeser.
+let trimDrag = null;
+const trimBox = $('#trimBox');
+const trimBuf = () => edit ? buffers.get(keyOf(edit.bank, edit.i)) : null;
+function trimSecAt(e, dur) {
+  const r = trimBox.getBoundingClientRect();
+  return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * dur;
+}
+function setTrim(a, b, dur) {
+  const s = edSlot();
+  a = Math.min(Math.max(0, a), dur - MIN_TRIM);
+  b = Math.min(Math.max(b, a + MIN_TRIM), dur);
+  s.trimStart = +a.toFixed(3);
+  s.trimEnd = b >= dur - 0.0005 ? null : +b.toFixed(3);   // sampai habis = gak usah dicatet
+  if (!s.trimStart) delete s.trimStart;
+  if (s.trimEnd == null) delete s.trimEnd;
+}
+trimBox.addEventListener('pointerdown', e => {
+  const buf = trimBuf();
+  if (!buf || e.button !== 0) return;
+  const dur = buf.duration, [a, b] = trimOf(edSlot(), dur), x = trimSecAt(e, dur);
+  trimDrag = Math.abs(x - a) <= Math.abs(x - b) ? 'a' : 'b';
+  trimBox.setPointerCapture(e.pointerId);
+  if (trimDrag === 'a') setTrim(x, b, dur); else setTrim(a, x, dur);
+  renderTrim();
+});
+trimBox.addEventListener('pointermove', e => {
+  const buf = trimBuf();
+  if (!trimDrag || !buf) return;
+  if (!(e.buttons & 1)) { trimDone(); return; }   // tombolnya udah dilepas tapi kabarnya gak nyampe
+  const dur = buf.duration, [a, b] = trimOf(edSlot(), dur), x = trimSecAt(e, dur);
+  if (trimDrag === 'a') setTrim(Math.min(x, b - MIN_TRIM), b, dur); else setTrim(a, Math.max(x, a + MIN_TRIM), dur);
+  renderTrim();
+});
+const trimDone = () => { if (!trimDrag) return; trimDrag = null; save(); render(); };
+trimBox.addEventListener('pointerup', trimDone);
+trimBox.addEventListener('pointercancel', trimDone);
+trimBox.addEventListener('lostpointercapture', trimDone);
+function trimFromInputs() {
+  const buf = trimBuf();
+  if (!buf) return;
+  const dur = buf.duration;
+  let a = parseFloat($('#trimStart').value), b = parseFloat($('#trimEnd').value);
+  if (!Number.isFinite(a)) a = 0;
+  if (!Number.isFinite(b) || b <= 0) b = dur;
+  setTrim(a, b, dur);
+  save(); render(); renderTrim();
+}
+for (const id of ['#trimStart', '#trimEnd']) {
+  $(id).addEventListener('change', trimFromInputs);
+  // Enter di kotak angka: terapin aja, jangan sampai editornya ketutup.
+  $(id).addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); trimFromInputs(); } });
+}
+$('#trimReset').addEventListener('click', () => {
+  if (!edit) return;
+  const s = edSlot();
+  delete s.trimStart; delete s.trimEnd;
+  save(); render(); renderTrim();
+});
+$('#edVol').addEventListener('input', e => {
+  if (!edit) return;
+  edSlot().vol = +e.target.value;
+  $('#edVolVal').textContent = Math.round(edSlot().vol * 100) + '%';
+  setVoiceVol(keyOf(edit.bank, edit.i), edSlot().vol);
+  saveSoon();
+});
+$('#edHue').addEventListener('click', e => {
+  const b = e.target.closest('[data-hue]');
+  if (!b) return;
+  edSlot().hue = +b.dataset.hue;
+  save(); render(); refreshEditor();
+});
+$('#edLearn').addEventListener('click', () => {
+  const same = learn?.type === 'pad' && learn.bank === edit.bank && learn.i === edit.i;
+  learn = same ? null : { type: 'pad', ...edit };
+  render(); refreshEditor(); renderPanel();
+});
+$('#edUnmap').addEventListener('click', () => { edSlot().midi = null; save(); render(); refreshEditor(); });
+
+// ---------- output device ----------
+async function listOutputs() {
+  const canPick = typeof AudioContext.prototype.setSinkId === 'function' && navigator.mediaDevices?.enumerateDevices;
+  if (!canPick) {
+    $('#outMain').innerHTML = '<option>Default Windows</option>';
+    $('#outMon').innerHTML = '<option>Mati</option>';
+    $('#outMain').disabled = $('#outMon').disabled = $('#devNames').disabled = true;
+    $('#outHint').textContent = 'Browser ini belum bisa milih output. Pakai Chrome/Edge versi terbaru.';
+    return;
+  }
+  const devs = (await navigator.mediaDevices.enumerateDevices())
+    .filter(d => d.kind === 'audiooutput' && d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications');
+  const named = devs.filter(d => d.label);
+  $('#devNames').hidden = $('#devNamesHint').hidden = named.length > 0;
+  const opts = named.map(d => `<option value="${esc(d.deviceId)}">${esc(d.label)}</option>`).join('');
+  const keep = (sel, val) => { if (![...sel.options].some(o => o.value === val)) sel.insertAdjacentHTML('beforeend', `<option value="${esc(val)}">Speaker tersimpan (lagi gak kedeteksi)</option>`); sel.value = val; };
+  $('#outMain').innerHTML = `<option value="default">Default Windows</option>` + opts;
+  $('#outMon').innerHTML = `<option value="">Mati</option><option value="default">Default Windows</option>` + opts;
+  keep($('#outMain'), state.outputId || 'default');
+  keep($('#outMon'), state.monitorId || '');
+  // Speaker/headset yang tersimpen baru nyambung lagi (misal headset Bluetooth, atau CABLE abis install ulang):
+  // pasang ulang output-nya, biar suaranya gak nyasar ke speaker default atau malah diem.
+  const ids = new Set(devs.map(d => d.deviceId));
+  const prev = seenOutputs;
+  seenOutputs = ids;
+  const reapply = (out, id) => {
+    if (!out || !id || id === 'default' || !ids.has(id)) return;
+    const cameBack = prev && !prev.has(id);   // tadi ilang, sekarang ada lagi
+    if (cameBack || out.sinkFailed || out.ctx.sinkId !== id) applySink(out, id, { quiet: true, force: cameBack || out.sinkFailed });
+  };
+  reapply(main, state.outputId);
+  reapply(monitor, state.monitorId);
+}
+let seenOutputs = null;   // id speaker/headset yang ada pas terakhir dicek
+$('#outMain').addEventListener('change', e => { state.outputId = e.target.value; save(); applySink(main, state.outputId); });
+$('#outMon').addEventListener('change', e => {
+  state.monitorId = e.target.value;
+  save();
+  if (monitor) { monitor.ctx.close(); monitor = null; }
+  if (state.monitorId) { monitor = makeOut(state.monitorId); wake(); }
+});
+$('#devNames').addEventListener('click', async () => {
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+    s.getTracks().forEach(t => t.stop());
+    await listOutputs();
+  } catch {
+    toast('Izinnya ditolak. Browser cuma mau nampilin nama speaker kalau izin mic dikasih (mic-nya gak dipake kok).');
+  }
+});
+navigator.mediaDevices?.addEventListener?.('devicechange', listOutputs);
+
+// ---------- interaksi ----------
+const grid = $('#grid');
+let pointerPad = null;
+grid.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || e.target.closest('.edit')) return;
+  const pad = e.target.closest('.pad');
+  if (!pad) return;
+  const i = +pad.dataset.i;
+  if (wizard) { wizard.i = i; renderWizard(); render(); return; }
+  if (!state.pads[state.bank][i].hasAudio) return;   // pad kosong: dibuka lewat 'click'
+  pointerPad = { bank: state.bank, i };
+  play(state.bank, i);
+});
+grid.addEventListener('click', e => {
+  const ed = e.target.closest('.edit');
+  if (ed) { openEditor(state.bank, +ed.dataset.edit); return; }
+  const pad = e.target.closest('.pad');
+  if (pad && !wizard && !state.pads[state.bank][+pad.dataset.i].hasAudio) openEditor(state.bank, +pad.dataset.i);
+});
+grid.addEventListener('contextmenu', e => {
+  const pad = e.target.closest('.pad');
+  if (!pad) return;
+  e.preventDefault();
+  openEditor(state.bank, +pad.dataset.i);
+});
+grid.addEventListener('keydown', e => {
+  const pad = e.target.closest('.pad');
+  if (pad && e.key === 'Enter' && !e.target.closest('.edit')) { e.preventDefault(); openEditor(state.bank, +pad.dataset.i); }
+});
+const releasePointer = () => {
+  if (!pointerPad) return;
+  const { bank, i } = pointerPad;
+  pointerPad = null;
+  if (state.pads[bank][i].mode === 'hold') stopVoice(keyOf(bank, i));
+};
+document.addEventListener('pointerup', releasePointer);
+document.addEventListener('pointercancel', releasePointer);
+
+// drag & drop file
+const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
+const markDrop = pad => grid.querySelectorAll('.pad').forEach(p => p.classList.toggle('drop', p === pad));
+grid.addEventListener('dragover', e => { if (!hasFiles(e)) return; e.preventDefault(); markDrop(e.target.closest('.pad')); });
+grid.addEventListener('dragleave', e => { if (!grid.contains(e.relatedTarget)) markDrop(null); });
+grid.addEventListener('drop', e => {
+  e.preventDefault();
+  markDrop(null);
+  const pad = e.target.closest('.pad');
+  addFiles(e.dataTransfer.files, state.bank, pad ? +pad.dataset.i : null);
+});
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => {
+  e.preventDefault();
+  if (!(e.target instanceof Element && e.target.closest('#grid'))) addFiles(e.dataTransfer.files, state.bank);
+});
+
+// keyboard
+const typing = e => e.target.closest?.('input[type=text], select, textarea, dialog');
+document.addEventListener('keydown', e => {
+  if (typing(e)) return;
+  if (e.key === 'Escape') {
+    if (wizard) stopWizard();
+    else if (km.state && (km.state.wiz >= 0 || km.state.learn >= 0 || km.state.btnLearn >= 0)) kmSend({ t: 'cancel' });
+    else if (learn) { learn = null; render(); renderPanel(); }
+    else stopAll();
+    return;
+  }
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  const i = KEYS.indexOf(e.key.toLowerCase());
+  if (i < 0) return;
+  e.preventDefault();
+  keyHeld.set(e.key.toLowerCase(), { bank: state.bank, i });   // inget pad mana yang dipencet tombol ini
+  play(state.bank, i);
+});
+// Tombol keyboard dilepas: stop pad yang tadi dipencet (bukan pad di bank yang lagi kebuka sekarang).
+const keyHeld = new Map();
+function releaseHeld(bank, i) { if (state.pads[bank][i].mode === 'hold') stopVoice(keyOf(bank, i)); }
+document.addEventListener('keyup', e => {
+  const h = keyHeld.get(e.key.toLowerCase());
+  if (!h) return;
+  keyHeld.delete(e.key.toLowerCase());
+  releaseHeld(h.bank, h.i);
+});
+// Pindah jendela (Alt+Tab) sambil nahan tombol/klik: browser gak ngirim "dilepas", jadi lepasin manual.
+window.addEventListener('blur', () => {
+  keyHeld.forEach(h => releaseHeld(h.bank, h.i));
+  keyHeld.clear();
+  releasePointer();
+});
+
+// tombol-tombol lain
+$('#tabs').addEventListener('click', e => {
+  const b = e.target.closest('[data-bank]');
+  if (!b || b.dataset.bank === state.bank) return;
+  if (wizard) stopWizard();
+  state.bank = b.dataset.bank;
+  save(); render(); renderPanel();
+});
+$('#stopAll').addEventListener('click', stopAll);
+$('#wizardBtn').addEventListener('click', () => wizard ? stopWizard() : startWizard());
+$('#wizSkip').addEventListener('click', nextWizard);
+$('#wizCancel').addEventListener('click', stopWizard);
+$('#demoBtn').addEventListener('click', fillDemo);
+$('#exclusive').addEventListener('change', e => { state.exclusive = e.target.checked; save(); });
+$('#velocity').addEventListener('change', e => { state.velocity = e.target.checked; save(); });
+$('#master').addEventListener('input', e => setMaster(+e.target.value));
+$('#audioBanner').addEventListener('click', wake);
+document.addEventListener('pointerdown', wake, true);
+document.addEventListener('keydown', wake, true);
+
+// ---------- backup: semua suara + setelan jadi satu file .zip ----------
+// Isinya soundboard.json (setelan) + folder sounds/ (file audio aslinya), jadi bisa juga dibuka pakai WinRAR.
+// Zip-nya gak dikompres (audio udah terkompres), biar cepet & gak makan memori.
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
+  return t;
+})();
+// Dibaca per 4 MB (sambil gantian sama kerjaan lain), biar pad gak ketahan pas backup file gede.
+async function crcOf(blob) {
+  let c = 0xFFFFFFFF;
+  for (let off = 0; off < blob.size; off += 4194304) {
+    const u = new Uint8Array(await blob.slice(off, off + 4194304).arrayBuffer());
+    for (let i = 0; i < u.length; i++) c = CRC_TABLE[(c ^ u[i]) & 0xFF] ^ (c >>> 8);
+  }
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+async function zipStore(entries) {   // entries: [{ name, blob, crc? }]
+  const enc = new TextEncoder(), parts = [], central = [];
+  const d = new Date();
+  const time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+  const date = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  let offset = 0;
+  for (const e of entries) {
+    const name = enc.encode(e.name), size = e.blob.size;
+    const crc = e.crc ?? await crcOf(e.blob);
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true);
+    lh.setUint16(10, time, true); lh.setUint16(12, date, true); lh.setUint32(14, crc, true);
+    lh.setUint32(18, size, true); lh.setUint32(22, size, true); lh.setUint16(26, name.length, true);
+    parts.push(lh.buffer, name, e.blob);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true);
+    ch.setUint16(12, time, true); ch.setUint16(14, date, true); ch.setUint32(16, crc, true);
+    ch.setUint32(20, size, true); ch.setUint32(24, size, true); ch.setUint16(28, name.length, true); ch.setUint32(42, offset, true);
+    central.push(ch.buffer, name);
+    offset += 30 + name.length + size;
+  }
+  const cdSize = central.reduce((n, p) => n + p.byteLength, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, entries.length, true); end.setUint16(10, entries.length, true);
+  end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, end.buffer], { type: 'application/zip' });
+}
+// Baca zip (yang dibikin di sini, atau yang dikompres ulang pakai WinRAR/7-Zip/Explorer).
+// Hasilnya daftar nama → { size, blob() }: isinya baru dibongkar pas dibutuhin (zip gede yang ternyata bukan
+// backup gak dibongkar semua). Nama pakai "/" (zip bikinan PowerShell lama kadang pakai "\").
+async function unzip(file) {
+  const tailLen = Math.min(file.size, 65557);
+  const tail = new DataView(await file.slice(file.size - tailLen).arrayBuffer());
+  let eocd = -1;
+  for (let i = tail.byteLength - 22; i >= 0; i--) if (tail.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error('bukan file zip');
+  const BIG = 0xFFFFFFFF, TOO_BIG = 'zip-nya kegedean (format ZIP64 gak didukung)';
+  const count = tail.getUint16(eocd + 10, true), cdSize = tail.getUint32(eocd + 12, true), cdOff = tail.getUint32(eocd + 16, true);
+  if (count === 0xFFFF || cdSize === BIG || cdOff === BIG) throw new Error(TOO_BIG);
+  if (cdOff + cdSize > file.size) throw new Error('zip-nya rusak');
+  const cd = new DataView(await file.slice(cdOff, cdOff + cdSize).arrayBuffer());
+  const out = new Map(), dec = new TextDecoder();
+  let p = 0;
+  for (let n = 0; n < count; n++) {
+    if (p + 46 > cd.byteLength || cd.getUint32(p, true) !== 0x02014b50) throw new Error('zip-nya rusak');
+    const method = cd.getUint16(p + 10, true), csize = cd.getUint32(p + 20, true), usize = cd.getUint32(p + 24, true);
+    const nlen = cd.getUint16(p + 28, true), xlen = cd.getUint16(p + 30, true), clen = cd.getUint16(p + 32, true);
+    const lho = cd.getUint32(p + 42, true);
+    const name = dec.decode(new Uint8Array(cd.buffer, cd.byteOffset + p + 46, nlen)).replace(/\\/g, '/');
+    p += 46 + nlen + xlen + clen;
+    if (name.endsWith('/')) continue;
+    if (csize === BIG || usize === BIG || lho === BIG) throw new Error(TOO_BIG);
+    out.set(name, {
+      size: usize,
+      async blob() {
+        const lh = new DataView(await file.slice(lho, lho + 30).arrayBuffer());
+        if (lh.byteLength < 30 || lh.getUint32(0, true) !== 0x04034b50) throw new Error('zip-nya rusak');
+        const start = lho + 30 + lh.getUint16(26, true) + lh.getUint16(28, true);
+        const raw = file.slice(start, start + csize);
+        if (method === 0) return raw;
+        if (method === 8) return new Response(raw.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob();
+        throw new Error('jenis kompres zip-nya gak didukung');
+      },
+    });
+  }
+  return out;
+}
+const AUDIO_EXT = { 'audio/mpeg': '.mp3', 'audio/wav': '.wav', 'audio/x-wav': '.wav', 'audio/ogg': '.ogg', 'audio/mp4': '.m4a',
+                    'audio/aac': '.aac', 'audio/flac': '.flac', 'audio/webm': '.webm', 'audio/opus': '.opus' };
+async function exportBackup() {
+  toast('Lagi nyiapin backup…');
+  const entries = [], sounds = [];
+  let unreadable = 0;
+  for (const b of BANKS) for (let i = 0; i < 16; i++) {
+    const s = state.pads[b][i], k = keyOf(b, i);
+    if (!s.hasAudio) continue;
+    let blob = null, crc;
+    // Satu file yang rusak di penyimpanan gak boleh bikin backup-nya gagal total: dilewatin aja.
+    try { blob = await idb.get(k); if (blob) crc = await crcOf(blob); } catch { unreadable++; continue; }
+    if (!blob) continue;
+    const ext = ((blob.name || '').match(/\.[a-z0-9]{1,5}$/i) || [AUDIO_EXT[blob.type] || '.audio'])[0];
+    const file = `sounds/${k}${ext.toLowerCase()}`;
+    entries.push({ name: file, blob, crc });
+    sounds.push({ key: k, file, name: blob.name || s.name || k, type: blob.type || '' });
+  }
+  const meta = { app: 'mvave-soundboard', format: 1, created: new Date().toISOString(), state, sounds };
+  entries.unshift({ name: 'soundboard.json', blob: new Blob([JSON.stringify(meta, null, 1)], { type: 'application/json' }) });
+  try {
+    const zip = await zipStore(entries);
+    const d = new Date(), pad2 = n => String(n).padStart(2, '0');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(zip);
+    a.download = `soundboard-backup-${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}-${pad2(d.getHours())}${pad2(d.getMinutes())}.zip`;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 120000);
+    toast(`💾 Backup kesimpen: ${sounds.length} suara (${(zip.size / 1048576).toFixed(1)} MB). Cek folder Downloads.` +
+          (unreadable ? ` ⚠️ ${unreadable} suara gak kebaca, gak ikut kebackup.` : ''));
+  } catch (e) { toast('Backup gagal dibikin: ' + (e.message || e)); }
+}
+let pendingRestore = null;   // { files, meta }
+async function pickBackup(file) {
+  if (!file) return;
+  try {
+    const files = await unzip(file);
+    const NOT_BACKUP = 'ini bukan file backup soundboard';
+    // soundboard.json boleh ada di dalam satu folder (misal zip-nya dibikin ulang dari folder hasil ekstrak).
+    const jsonName = [...files.keys()].filter(n => n === 'soundboard.json' || n.endsWith('/soundboard.json'))
+      .sort((a, b) => a.split('/').length - b.split('/').length)[0];
+    if (!jsonName) throw new Error(NOT_BACKUP);
+    const base = jsonName.slice(0, -'soundboard.json'.length);
+    const json = files.get(jsonName);
+    if (json.size > 4 * 1048576) throw new Error(NOT_BACKUP);
+    const meta = JSON.parse(await (await json.blob()).text());
+    if (!meta || meta.app !== 'mvave-soundboard' || !meta.state || typeof meta.state !== 'object' || !Array.isArray(meta.sounds))
+      throw new Error(NOT_BACKUP);
+    meta.sounds = meta.sounds.filter(s => s && typeof s.file === 'string' && typeof s.key === 'string');
+    const found = meta.sounds.filter(s => files.has(base + s.file)).length;
+    // Backup-nya ada daftar suara tapi gak ada satu pun file-nya: jangan sampai pad lu malah dikosongin.
+    if (meta.sounds.length && !found) throw new Error('file-file suaranya gak ketemu di dalam zip ini');
+    pendingRestore = { files, meta, base };
+    const when = meta.created ? new Date(meta.created).toLocaleString('id-ID', { dateStyle: 'long', timeStyle: 'short' }) : '?';
+    $('#restoreInfo').innerHTML = `Backup dari <b>${esc(when)}</b> · <b>${found}</b> suara.`;
+    $('#restoreDlg').returnValue = '';   // Esc gak boleh kebaca "Pulihin" dari restore sebelumnya
+    $('#restoreDlg').showModal();
+  } catch (e) { toast('File itu gak bisa dibaca: ' + (e.message || e)); }
+}
+async function restoreBackup({ files, meta, base }) {
+  stopAll();
+  toast('Lagi mulihin backup…');
+  const okKey = k => /^[AB](\d|1[0-5])$/.test(k);
+  // Siapin semua suara dari backup dulu. Yang kegedean / rusak dilewatin.
+  const put = [], taken = new Set();
+  let skipped = 0;
+  for (const s of meta.sounds) {
+    const ent = files.get(base + s.file);
+    if (!ent || !okKey(s.key) || taken.has(s.key)) continue;
+    if (ent.size > MAX_FILE_MB * 1048576) { skipped++; continue; }
+    try {
+      const blob = await ent.blob();
+      put.push([s.key, new File([blob], String(s.name || s.key), { type: String(s.type || blob.type || '') })]);
+      taken.add(s.key);
+    } catch { skipped++; }
+  }
+  // Suara lama diganti sekaligus. Kalau gagal di tengah jalan (disk penuh, flashdisk kecabut),
+  // gak ada yang berubah sama sekali: suara & setelan lama tetap utuh.
+  try { await idb.replaceAll(put); }
+  catch (e) { toast('Backup gagal dipulihin, suara lama gak diubah: ' + ((e && e.message) || e)); return; }
+  buffers.clear();
+  // Setelan dari backup, tapi speaker & sumber MIDI tetap punya PC ini (id speaker beda tiap PC/browser).
+  const keep = { outputId: state.outputId, monitorId: state.monitorId, midiInput: state.midiInput, midiSource: state.midiSource };
+  try { localStorage.setItem(LS_KEY, JSON.stringify(Object.assign({}, meta.state, keep))); } catch {}
+  state = loadState();
+  BANKS.forEach(b => state.pads[b].forEach((s, i) => { s.hasAudio = taken.has(keyOf(b, i)); delete s.broken; }));
+  save();
+  setMaster(state.master);   // volume utama dari backup beneran dipasang (dan dikabarin ke knob)
+  render(); renderPanel(); renderMidiSrc();
+  const r = await restoreAudio(true);
+  let msg = `✅ Backup dipulihin: ${taken.size} suara.`;
+  if (skipped) msg += ` ⚠️ ${skipped} suara di backup dilewatin (kegedean / rusak).`;
+  if (r.failed) msg += ` ⚠️ ${r.failed} suara gagal dimuat, coba refresh (F5).`;
+  else if (r.skipped) msg += ` ${r.skipped} suara gak dimuat (kepanjangan).`;
+  toast(msg);
+}
+$('#backupSave').addEventListener('click', () => { if (started) enqueue(exportBackup); });
+$('#movedBackup').addEventListener('click', () => enqueue(exportBackup));
+$('#backupLoad').addEventListener('click', () => { if (active) $('#backupPick').click(); });
+$('#backupPick').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; pickBackup(f); });
+$('#restoreDlg').addEventListener('close', () => {
+  const r = pendingRestore;
+  pendingRestore = null;
+  if ($('#restoreDlg').returnValue === 'ok' && r && active) enqueue(() => restoreBackup(r));
+});
+
+// ---------- kotak Knob: nyambung ke Knob Mixer (program Windows yang ngatur volume aplikasi) ----------
+// Browser gak boleh ngatur volume aplikasi lain, jadi kerjaan itu dipegang KnobMixer.exe.
+// Halaman ini cuma tampilan + remote-nya, lewat koneksi lokal ws://localhost:47811 (gak keluar dari PC).
+const KM_URL = 'ws://localhost:47811/';
+const IN_APP = !!window.__soundboardApp;   // diisi sama aplikasi Soundboard sebelum halaman ini jalan
+const KM_TOKEN_KEY = 'knobmixer-token';
+const KM_NAMES = ['RATE', 'SWING', 'TEMPO', 'LATCH', '', '', '', ''];
+const KM_FIXED = [
+  ['', '— Gak dipakai —'],
+  ['#master', 'Volume utama Windows'],
+  ['#soundboard', 'Volume soundboard (halaman ini)'],
+  ['#system', 'Suara sistem Windows'],
+];
+const KM_ACTIONS = [
+  ['', '— Gak dipakai —'],
+  ['playpause', '⏯ Play / Pause'],
+  ['stop', '⏹ Stop'],
+  ['next', '⏭ Lagu berikutnya'],
+  ['prev', '⏮ Lagu sebelumnya'],
+  ['sbstop', '■ Stop semua suara soundboard'],
+];
+let updWasAvail = null;   // kartu Update: tadinya ada versi baru atau enggak (buat ngabarin sekali pas baru muncul)
+const km = { ws: null, authed: false, pending: false, denied: false, state: null, retry: 0,
+             dragging: -1, lastVolSend: 0, renderLater: false, wasOn: false };
+
+const kmToken = () => { try { return localStorage.getItem(KM_TOKEN_KEY) || ''; } catch { return ''; } };
+function kmConnect() {
+  clearTimeout(km.retry);
+  if (km.denied || km.ws) return;
+  let ws;
+  try { ws = new WebSocket(KM_URL); } catch { kmRetry(); return; }
+  km.ws = ws;
+  km.lastMsg = performance.now();
+  // app: true = halaman ini jalan di dalam aplikasi Soundboard (bukan tab Chrome).
+  ws.onopen = () => { km.lastMsg = performance.now(); ws.send(JSON.stringify({ t: 'hello', token: kmToken(), app: IN_APP })); kmRender(); };
+  ws.onmessage = e => { km.lastMsg = performance.now(); let m; try { m = JSON.parse(e.data); } catch { return; } kmOnMessage(m); };
+  ws.onclose = () => kmDropped(ws);
+}
+function kmDropped(ws) {
+  if (km.ws !== ws) return;
+  ws.onclose = ws.onmessage = null;
+  Object.assign(km, { ws: null, authed: false, pending: false, state: null });
+  if (state.midiSource === 'km') stopHeld();
+  kmRender();
+  kmMidiStatus();
+  kmRetry();
+}
+// Knob Mixer ngirim kabar tiap detik. Kalau 6 detik diem padahal katanya nyambung, berarti Knob Mixer-nya
+// nge-hang: putusin & sambung ulang, biar tanda di layar gak bohong "nyambung" padahal pad mati.
+// Sambungan baru yang 10 detik gak dijawab (dan bukan lagi nunggu lu klik izin) juga diulang.
+setInterval(() => {
+  const ws = km.ws;
+  const quiet = performance.now() - (km.lastMsg || 0);
+  if (ws && (km.authed ? quiet > 6000 : !km.pending && quiet > 10000)) {
+    try { ws.close(); } catch {}
+    kmDropped(ws);
+  }
+}, 2000);
+function kmRetry() { clearTimeout(km.retry); if (!km.denied) km.retry = setTimeout(kmConnect, 3000); }
+function kmSend(o) { if (km.ws && km.ws.readyState === 1 && km.authed) km.ws.send(JSON.stringify(o)); }
+
+function kmOnMessage(m) {
+  if (!m || typeof m !== 'object') return;   // pesan rusak: abaikan
+  if (m.t === 'auth') {
+    if (m.ok) {
+      Object.assign(km, { authed: true, pending: false, denied: false });
+      if (typeof m.token === 'string' && m.token) { try { localStorage.setItem(KM_TOKEN_KEY, m.token); } catch {} }
+      kmSend({ t: 'soundboard', v: state.master });
+      if (state.midiSource === 'km') kmSend({ t: 'midiSub', on: true });
+    } else if (m.pending) km.pending = true;
+    else { Object.assign(km, { denied: true, pending: false }); if (km.ws) km.ws.close(); }
+    kmRender();
+    kmMidiStatus();
+    return;
+  }
+  if (!km.authed) return;
+  // Pencetan pad yang dioper Knob Mixer: diproses persis kayak yang dateng langsung dari alat.
+  if (m.t === 'midi') {
+    if (state.midiSource !== 'km' || typeof m.p !== 'string' || !Array.isArray(m.d) || m.d.length !== 3 ||
+        !m.d.every(x => Number.isInteger(x) && x >= 0 && x <= 255)) return;
+    onMidi({ data: m.d, currentTarget: { id: 'km:' + (typeof m.i === 'string' ? m.i : m.p), name: m.p } });
+    return;
+  }
+  if (m.t === 'state') {
+    if (!Array.isArray(m.knobs)) return;
+    km.state = m;
+    kmRender();
+    kmMidiStatus();
+    return;
+  }
+  if (m.t === 'levels' && km.state && Array.isArray(m.levels)) {
+    m.levels.forEach((v, i) => { if (km.state.knobs[i] && Number.isFinite(v)) km.state.knobs[i].level = v; });
+    kmRenderLevels();
+    return;
+  }
+  // Soundboard udah jadi aplikasi: tab Chrome ini mundur (gak bunyi, gak nerima pad), tapi backup tetap bisa disimpen.
+  if (m.t === 'moved' && !IN_APP) {
+    // Berhenti total: gak bunyi (keyboard / MIDI Chrome juga), gak nyimpen, gak nyambung lagi ke Knob Mixer
+    // (biar gak ngirim volume lama ke aplikasinya). Bikin backup tetap bisa.
+    kmSend({ t: 'midiSub', on: false });
+    retire();
+    Object.assign(km, { authed: false, pending: false, state: null });
+    if (midiAccess) {
+      const a = midiAccess;
+      midiAccess = null;
+      a.onstatechange = null;
+      a.inputs.forEach(inp => { inp.onmidimessage = null; inp.close().catch(() => {}); });
+    }
+    $('#movedBanner').hidden = false;
+    const main = document.querySelector('main');
+    main.style.pointerEvents = 'none';
+    main.style.opacity = '.35';
+    state.midiSource = 'km';   // jangan nyalain Web MIDI di tab ini
+    return;
+  }
+  if (m.t === 'sbVolume' && Number.isFinite(m.v)) setMaster(m.v, true);
+  if (m.t === 'sbStopAll') { stopAll(); toast('Tombol di alat: stop semua suara soundboard.'); }
+}
+
+// Kabarin pas Knob Mixer baru nyambung / putus. Tandanya sendiri ada di status kanan atas (renderStatus).
+function kmRenderPill(on) {
+  if (on && !km.wasOn) toast('✓ Knob Mixer nyambung. Pad & knob siap dipakai.');
+  else if (!on && km.wasOn) toast('Knob Mixer putus. Nanti nyambung lagi sendiri kalau Knob Mixer-nya jalan.');
+  km.wasOn = on;
+  renderStatus();
+}
+
+// Nama yang ditampilin buat target knob (Volume utama Windows, Google Chrome, dll).
+function kmTargetLabel(k, st) {
+  const fixed = KM_FIXED.find(f => f[0] === k.target);
+  if (fixed) return fixed[1].replace(' (halaman ini)', '');
+  const app = (st.apps || []).find(a => a.key === k.target);
+  return app ? app.label : (k.label || k.target) + ' (lagi gak jalan)';
+}
+// Halaman Main: slider volume buat knob yang udah dipasang aja.
+function kmRenderLive() {
+  const box = $('#kmLive'), st = km.state;
+  if (!(km.authed && st)) {
+    box.innerHTML = `<p class="muted small">${km.pending ? 'Klik "Yes" di jendela Knob Mixer dulu.' : km.denied ? 'Knob Mixer nolak soundboard ini.' : 'Knob Mixer belum jalan.'}
+      <button class="link" data-goto="#kmCard">Lihat Setelan</button></p>`;
+    return;
+  }
+  const used = st.knobs.map((k, n) => ({ k, n })).filter(x => x.k.target);
+  if (!used.length) {
+    box.innerHTML = '<p class="muted small">Belum ada knob yang dipasang. <button class="link" data-goto="#kmCard">Atur knob</button></p>';
+    return;
+  }
+  box.innerHTML = used.map(({ k, n }) => {
+    const name = esc(kmTargetLabel(k, st));
+    return `<div class="live-row km-vrow" data-n="${n}">
+      <span class="lname" title="Knob ${n + 1}: ${name}"><span class="lnum">${n + 1}</span>${name}</span>
+      <input type="range" min="0" max="1" step="0.01" data-km-vol="${n}" aria-label="Volume ${name}">
+      <span class="km-pct"></span>
+    </div>`;
+  }).join('') + '<button class="link small" data-goto="#kmCard">Atur knob</button>';
+}
+
+// Kartu "Aplikasi" di Setelan: tombol update. Cuma ada di dalam aplikasi Soundboard (bukan tab Chrome).
+function renderUpdate() {
+  const card = $('#updCard');
+  card.hidden = !IN_APP;
+  if (!IN_APP) return;
+  const u = km.authed && km.state && km.state.upd;
+  const btn = $('#updBtn'), info = $('#updInfo');
+  if (!u) { info.textContent = 'Nunggu sambungan ke aplikasi…'; btn.disabled = true; return; }
+  if (!u.ok) { info.textContent = 'Tombol ini aktif setelah aplikasinya dipasang sekali lewat pasang.cmd.'; btn.disabled = true; }
+  else if (u.avail) { info.textContent = '✨ Ada versi baru (kodenya diubah ' + u.when + ').'; btn.disabled = false; }
+  else { info.textContent = '✓ Udah versi terbaru.'; btn.disabled = true; }
+  const avail = !!(u.ok && u.avail);
+  if (avail && updWasAvail === false) toast('✨ Ada versi baru Soundboard. Buka ⚙ Setelan → Update aplikasi.');
+  updWasAvail = avail;
+}
+$('#updBtn').addEventListener('click', () => {
+  if (!IN_APP || !km.authed) return;
+  $('#updBtn').disabled = true;
+  $('#updInfo').textContent = 'Lagi update… Soundboard bakal ketutup terus kebuka lagi sendiri.';
+  kmSend({ t: 'update' });
+});
+
+function kmRender() {
+  const on = !!(km.authed && km.state);
+  kmRenderPill(on);
+  renderUpdate();
+  const dot = $('#kmDot'), txt = $('#kmStatusText');
+  dot.className = 'dot' + (km.denied ? ' err' : on ? ' on' : '');
+  txt.textContent = km.denied ? 'Ditolak' : on ? 'Knob Mixer nyambung' : km.pending ? 'Nunggu izin…'
+                  : km.ws ? 'Nyambungin…' : 'Knob Mixer belum jalan';
+  const off = $('#kmOffline');
+  off.hidden = on;
+  if (!on) {
+    off.innerHTML = km.denied
+      ? 'Sambungan ditolak di Knob Mixer. <button id="kmRetryBtn">Sambung lagi</button>'
+      : km.pending
+        ? 'Knob Mixer lagi nanya izin. Klik <b>Yes</b> di kotak dialog Knob Mixer (cukup sekali).'
+        : 'Buka <b>KnobMixer.exe</b> (klik dua kali). Halaman ini bakal nyambung sendiri, terus knob bisa diatur dari sini.';
+  }
+  $('#kmBody').hidden = !on;
+  if (!on) { kmRenderLive(); return; }
+  kmRenderTop();
+  // Jangan bikin ulang daftar pas dropdown lagi dibuka, nanti dropdown-nya ketutup sendiri.
+  if (km.dragging >= 0 || (document.activeElement && document.activeElement.matches('#kmCard select'))) {
+    km.renderLater = true;   // lagi milih di dropdown / geser slider: bikin ulang nanti, biar gak keganggu
+    return;
+  }
+  km.renderLater = false;
+  kmRenderLive();
+  const st = km.state, apps = st.apps || [];
+  const known = new Set(KM_FIXED.map(f => f[0]).concat(apps.map(a => a.key)));
+  const baseOpts = KM_FIXED.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')
+                 + apps.map(a => `<option value="${esc(a.key)}">${esc(a.label)}</option>`).join('');
+  $('#kmList').innerHTML = st.knobs.map((k, n) => {
+    const opts = baseOpts + (k.target && !known.has(k.target)
+      ? `<option value="${esc(k.target)}">${esc(k.label || k.target)} (lagi gak jalan)</option>` : '');
+    const active = st.wiz === n || st.learn === n;
+    const mapped = k.cc >= 0;
+    // Info teknis (label di alat, kode CC, jenis knob) cuma muncul kalau "info teknis" dinyalain.
+    const tech = `<div class="km-tech tech-only">${KM_NAMES[n] ? KM_NAMES[n] + ' · ' : ''}${mapped
+      ? `CC ${esc(k.cc)} · ch ${esc(k.ch)} · <button type="button" data-km-mode="${n}" title="abs = knob biasa (ada mentoknya), rel = knob yang muter terus. Klik buat ganti kalau volumenya loncat-loncat.">${k.rel ? 'rel' : 'abs'}</button>`
+      : 'belum dipasang'}</div>`;
+    const vol = !mapped ? '<span class="km-none">Belum dipasang ke knob di alat</span>'
+      : !k.target ? '<span class="km-none">Pilih mau ngatur apa</span>'
+      : `<input type="range" min="0" max="1" step="0.01" data-km-vol="${n}" aria-label="Volume knob ${n + 1}"><span class="km-pct"></span>`;
+    return `<div class="km-row km-vrow${active ? ' active' : ''}" data-n="${n}">
+      <span class="km-badge" data-n="${n + 1}"></span>
+      <div><select data-km-target="${n}" aria-label="Knob ${n + 1} ngatur apa">${opts}</select>${tech}</div>
+      ${vol}
+      <button data-km-learn="${n}" title="Klik, terus puter knob di alat yang mau dipasang ke baris ini">${st.learn === n ? 'Batal' : mapped ? 'Ganti' : 'Pasang'}</button>
+    </div>`;
+  }).join('');
+  st.knobs.forEach((k, n) => { $(`#kmList select[data-km-target="${n}"]`).value = k.target || ''; });
+  // Tombol di alat (●, ‖, ▶, ∨, ∧): pilih fungsinya.
+  const actOpts = KM_ACTIONS.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('');
+  $('#kmBtnList').innerHTML = (st.buttons || []).map((b, i) => `
+    <div class="km-row btn${st.btnLearn === i ? ' active' : ''}" data-b="${i}">
+      <span class="km-sym">${esc(b.name)}</span>
+      <div><select data-km-btn="${i}" aria-label="Fungsi tombol ${esc(b.name)}">${actOpts}</select>
+        <div class="km-tech tech-only">${b.cc < 0 ? 'belum dipasang' : 'CC ' + esc(b.cc) + ' · ch ' + esc(b.ch)}</div></div>
+      <button data-km-btnlearn="${i}" title="Klik, terus pencet tombol di alat yang mau dipasang ke baris ini">${st.btnLearn === i ? 'Batal' : b.cc < 0 ? 'Pasang' : 'Ganti'}</button>
+    </div>`).join('');
+  (st.buttons || []).forEach((b, i) => { $(`#kmBtnList select[data-km-btn="${i}"]`).value = b.action || ''; });
+  kmRenderLevels();
+}
+function kmRenderTop() {
+  const st = km.state, hint = $('#kmHint');
+  $('#kmWizard').textContent = st.wiz >= 0 ? 'Batal mapping' : 'Mapping knob 1–8';
+  $('#kmAuto').checked = !!st.autostart;
+  hint.className = 'km-hint';
+  if (st.wiz >= 0) {
+    hint.classList.add('act');
+    hint.textContent = `Puter KNOB ${st.wiz + 1} di alat (${st.wiz + 1}/8). Diputer dikit aja udah cukup. Esc = batal.`;
+  } else if (st.learn >= 0) {
+    hint.classList.add('act');
+    hint.textContent = `Puter knob yang mau dipasang ke baris ${st.learn + 1}…  Esc = batal.`;
+  } else if (st.btnLearn >= 0 && st.buttons && st.buttons[st.btnLearn]) {
+    hint.classList.add('act');
+    hint.textContent = `Pencet tombol di alat yang mau dipasang ke ${st.buttons[st.btnLearn].name}…  Esc = batal.`;
+  } else if (st.autostartError) {
+    hint.classList.add('err');
+    hint.textContent = 'Nyala otomatis gagal diubah: ' + st.autostartError;
+  } else if (st.saveError) {
+    hint.classList.add('err');
+    hint.textContent = 'Setelan knob GAGAL disimpen: ' + st.saveError;
+  } else if (!st.midiOk) {
+    hint.classList.add('err');
+    hint.textContent = 'Knob Mixer belum nemu controller. Colok alatnya terus klik "Cari ulang".';
+  } else hint.textContent = 'Pilih tiap knob mau ngatur volume apa. Aplikasi baru muncul di daftar setelah pernah bunyi.';
+  $('#kmLast').textContent = (st.wiz >= 0 || st.learn >= 0 || st.btnLearn >= 0) && st.last ? st.last : '';
+}
+// Volume tiap knob ditampilin di dua tempat (Setelan & Main): dua-duanya ikut diperbarui.
+function kmRenderLevels() {
+  const st = km.state;
+  if (!st) return;
+  document.querySelectorAll('.km-vrow').forEach(row => {
+    const n = +row.dataset.n, k = st.knobs[n];
+    if (!k) return;
+    const v = k.level;
+    const r = row.querySelector('input[type=range]');
+    if (r) {
+      if (km.dragging !== n && v >= 0) r.value = v;
+      r.disabled = !k.target || v < 0;
+    }
+    const pct = row.querySelector('.km-pct');
+    if (pct) pct.textContent = v >= 0 ? Math.round(v * 100) + '%' : (k.target ? '—' : '');
+    const badge = row.querySelector('.km-badge');
+    if (badge) badge.style.setProperty('--v', v >= 0 ? v : 0);
+  });
+}
+
+function kmVolChange(e) {
+  const r = e.target.closest('input[data-km-vol]');
+  if (!r) return;
+  kmSend({ t: 'setVolume', n: +r.dataset.kmVol, v: +r.value });
+  km.dragging = -1;
+  if (km.renderLater) setTimeout(kmRender, 0);
+}
+function kmVolInput(e) {
+  const r = e.target.closest('input[data-km-vol]');
+  if (!r) return;
+  const n = +r.dataset.kmVol, now = performance.now();
+  km.dragging = n;
+  const pct = r.closest('.km-vrow').querySelector('.km-pct');
+  if (pct) pct.textContent = Math.round(r.value * 100) + '%';
+  if (now - km.lastVolSend > 40) { km.lastVolSend = now; kmSend({ t: 'setVolume', n, v: +r.value }); }
+}
+$('#kmList').addEventListener('change', e => {
+  const sel = e.target.closest('select[data-km-target]');
+  if (sel) {
+    const label = sel.value ? sel.selectedOptions[0].textContent.replace(/ \((lagi gak jalan|halaman ini)\)$/, '') : '';
+    kmSend({ t: 'setTarget', n: +sel.dataset.kmTarget, key: sel.value, label });
+    sel.blur();
+    return;
+  }
+  kmVolChange(e);
+});
+$('#kmList').addEventListener('input', kmVolInput);
+$('#kmLive').addEventListener('change', kmVolChange);
+$('#kmLive').addEventListener('input', kmVolInput);
+$('#kmList').addEventListener('click', e => {
+  const mode = e.target.closest('[data-km-mode]');
+  if (mode) { kmSend({ t: 'mode', n: +mode.dataset.kmMode }); return; }
+  const lrn = e.target.closest('[data-km-learn]');
+  if (lrn) kmSend({ t: 'learn', n: +lrn.dataset.kmLearn });
+});
+$('#kmList').addEventListener('focusout', () => setTimeout(() => { if (km.renderLater) kmRender(); }, 0));
+$('#kmBtnList').addEventListener('change', e => {
+  const sel = e.target.closest('select[data-km-btn]');
+  if (!sel) return;
+  kmSend({ t: 'btnAction', n: +sel.dataset.kmBtn, action: sel.value });
+  sel.blur();
+});
+$('#kmBtnList').addEventListener('click', e => {
+  const b = e.target.closest('[data-km-btnlearn]');
+  if (b) kmSend({ t: 'btnLearn', n: +b.dataset.kmBtnlearn });
+});
+$('#kmBtnList').addEventListener('focusout', () => setTimeout(() => { if (km.renderLater) kmRender(); }, 0));
+// Abis geser slider knob (dilepas di mana pun), tandai udah gak digeser & kerjain render yang ketunda.
+document.addEventListener('pointerup', () => {
+  if (km.dragging < 0) return;
+  km.dragging = -1;
+  if (km.renderLater) setTimeout(kmRender, 0);
+});
+// Pindah halaman, status di kanan atas, "Cara pakai", info teknis, dan link "Atur knob" / "Lihat Setelan".
+$('#settingsBtn').addEventListener('click', () => showView(view === 'settings' ? 'main' : 'settings'));
+$('#statusPill').addEventListener('click', () => {
+  const t = $('#statusPill').dataset.target;
+  if (t) showView('settings', t);
+  else toast(status.midiText + (km.authed && km.state ? ' · Knob Mixer nyambung' : ''));
+});
+$('#helpBtn').addEventListener('click', () => {
+  const box = $('#helpBox');
+  box.hidden = !box.hidden;
+  $('#helpBtn').setAttribute('aria-expanded', String(!box.hidden));
+});
+$('#techMode').addEventListener('change', e => { state.tech = e.target.checked; save(); renderPanel(); });
+document.addEventListener('click', e => {
+  const g = e.target.closest('[data-goto]');
+  if (g) showView('settings', g.dataset.goto);
+});
+$('#kmWizard').addEventListener('click', () => kmSend({ t: 'wizard' }));
+$('#kmRefresh').addEventListener('click', () => kmSend({ t: 'refresh' }));
+$('#kmAuto').addEventListener('change', e => kmSend({ t: 'autostart', on: e.target.checked }));
+$('#kmOffline').addEventListener('click', e => {
+  if (e.target.id === 'kmRetryBtn') { km.denied = false; kmConnect(); kmRender(); }
+});
+
+// ---------- mulai ----------
+main = makeOut(state.outputId);
+if (state.monitorId) monitor = makeOut(state.monitorId);
+render();
+renderPanel();
+renderWizard();
+updateAudioBanner();
+wakeTick();
+kmRender();
+// Cuma satu tab yang boleh aktif. Dua tab soundboard bikin tiap pencetan bunyi dobel & setelannya saling timpa.
+function startAll() {
+  if (started) return;
+  started = true;
+  // Selama nunggu giliran, tab lain bisa udah ngubah setelan: pakai yang paling baru dari penyimpanan.
+  reloadState();
+  active = true;
+  enqueue(restoreAudio);
+  ensurePersistentStorage();
+  if (state.midiSource === 'chrome') initMIDI();
+  else setMidi('', 'Nyambungin ke Knob Mixer…');
+  listOutputs().catch(() => {});
+  kmConnect();
+  if (document.wasDiscarded) toast('Tab ini tadi sempet ditidurin Chrome (Memory Saver), jadi pad sempet gak bunyi. Sekarang udah jalan lagi.');
+}
+// Minta penyimpanan permanen: suara & setelan gak boleh dibuang otomatis sama browser/aplikasi,
+// walaupun disk lagi penuh banget. Statusnya ditampilin di Setelan → Backup.
+async function ensurePersistentStorage() {
+  const el = $('#storageInfo');
+  try {
+    if (!navigator.storage || !navigator.storage.persist) { el.textContent = ''; return; }
+    let ok = await navigator.storage.persisted();
+    if (!ok) ok = await navigator.storage.persist();
+    el.textContent = ok ? '🔒 Penyimpanan permanen: suara & setelan gak bakal dibuang otomatis.'
+                        : 'Penyimpanan biasa: kalau disk penuh banget, data bisa kebuang. Rajin-rajin bikin backup ya.';
+  } catch { el.textContent = ''; }
+}
+function reloadState() {
+  const before = JSON.stringify(state);
+  state = loadState();
+  if (JSON.stringify(state) === before) return;
+  outs().forEach(o => o.master.gain.setValueAtTime(state.master, o.ctx.currentTime));
+  applySink(main, state.outputId, { quiet: true });
+  if (monitor) { monitor.ctx.close(); monitor = null; }
+  if (state.monitorId) monitor = makeOut(state.monitorId);
+  render(); renderPanel(); renderWizard(); renderMidiSrc();
+}
+// Tab lain ngambil alih: tab ini berhenti total (gak bunyi, gak nyimpen, lepas sambungan ke Knob Mixer).
+function retire() {
+  active = false;
+  clearTimeout(saveTimer);
+  stopAll();
+  clearTimeout(km.retry);
+  if (km.ws) { km.ws.onclose = null; try { km.ws.close(); } catch {} km.ws = null; }
+}
+renderMidiSrc();
+function setBlocked(on, text) {
+  $('#dupBanner').hidden = !on;
+  if (text) $('#dupText').textContent = text;
+  const m = document.querySelector('main');
+  m.style.pointerEvents = on ? 'none' : '';
+  m.style.opacity = on ? '.35' : '';
+  status.blocked = on;
+  if (on) setMidi('err', 'Lagi dipakai di tab lain');
+  else renderStatus();
+}
+// Tab ini nunggu giliran (bukan langsung nyerah). Pas di-refresh, tab yang lama kadang belum sempet
+// ngelepas kuncinya; dulu itu bikin halaman langsung redup & gak bisa dipencet. Sekarang cukup ditunggu:
+// kalau 2,5 detik belum dapet juga, baru kasih tau ada tab lain.
+const TAB_LOCK = 'mvave-soundboard-tab';
+let lockWait = null, dupTimer = 0;
+function takeLock(steal) {
+  let held = false;
+  const opts = steal ? { steal: true } : { signal: (lockWait = new AbortController()).signal };
+  return navigator.locks.request(TAB_LOCK, opts, () => {
+    held = true;
+    clearTimeout(dupTimer);
+    setBlocked(false);
+    startAll();
+    return new Promise(() => {});   // pegang terus selama tab ini kebuka
+  }).catch(err => {
+    if (held) {
+      // Tab lain mencet "Pakai di tab ini": tab ini mundur, dimuat ulang, terus antre lagi dengan tenang.
+      retire();
+      setBlocked(true, '⚠️ Soundboard dipindah ke tab lain. Tab ini dimatiin.');
+      setTimeout(() => location.reload(), 800);
+    } else if (!err || err.name !== 'AbortError') startAll();   // Web Locks error: jalan aja
+  });
+}
+$('#dupTake').onclick = () => {
+  if (lockWait) lockWait.abort();   // batalin antrean lama, ganti ambil alih
+  takeLock(true);
+};
+try {
+  if (navigator.locks && navigator.locks.request) {
+    dupTimer = setTimeout(() => { if (!started) setBlocked(true); }, 2500);
+    takeLock(false);
+  } else startAll();
+} catch { startAll(); }
+
+// buat debug dari console: soundboard.simulate([0x99, 36, 100], 'SMC-PAD')
+window.soundboard = {
+  play, stopAll, addFiles, fillDemo, voices, km, kmOnMessage,
+  get state() { return state; },
+  get audio() { return main; },
+  get active() { return active; },
+  simulate: (data, name = 'test') => onMidi({ data, currentTarget: { id: name, name } }),
+};
+})();
+</script>
+</body>
+</html>

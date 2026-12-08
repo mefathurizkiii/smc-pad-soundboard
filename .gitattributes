@@ -1,0 +1,11 @@
+# Windows scripts must keep CRLF line endings, or cmd.exe can misread them
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+*.cs   text
+*.html text
+*.md   text
+
+*.dll binary
+*.ico binary
+*.exe binary
