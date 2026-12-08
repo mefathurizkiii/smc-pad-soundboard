@@ -29,6 +29,8 @@ New-Item -ItemType Directory -Force $build | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Compile gagal, lihat pesan error di atas.' }
 Copy-Item (Join-Path $lib '*') $build -Force
 Copy-Item (Join-Path $src 'soundboard.html') $build -Force
+# Version number of this code (the app compares it with the VERSION file on GitHub).
+if (Test-Path (Join-Path $root 'VERSION')) { Copy-Item (Join-Path $root 'VERSION') $build -Force }
 Write-Host "Compile beres: $build\Soundboard.exe" -ForegroundColor Green
 
 if ($Install) {

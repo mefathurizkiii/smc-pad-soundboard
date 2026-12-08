@@ -16,6 +16,7 @@ Aplikasi Windows (Soundboard.exe) buat controller M-VAVE SMC-PAD:
 | `lib\` | Komponen WebView2 dari Microsoft (buat nampilin soundboard di dalam aplikasi). Lisensinya: `lib\WebView2-LICENSE.txt` |
 | `build\` | Hasil compile (Soundboard.exe + file pendukung). Boleh dihapus, nanti dibikin ulang. Gak ikut di GitHub |
 | `_lama\` | Arsip file versi lama, gak dipakai lagi. Gak ikut di GitHub |
+| `VERSION` | Nomor versi aplikasi (dicek sama aplikasi yang dipasang dari GitHub) |
 | `build.cmd` | Klik dua kali: compile doang |
 | `pasang.cmd` | Klik dua kali: compile + pasang ke aplikasi yang lu pakai (aplikasinya ditutup & dibuka lagi) |
 
@@ -38,9 +39,16 @@ Aplikasi Windows (Soundboard.exe) buat controller M-VAVE SMC-PAD:
 
 ## Update aplikasi
 
-- Abis kodenya diubah, buka Soundboard → ⚙ Setelan → kartu **Aplikasi** → **🔄 Update aplikasi**. Bisa juga lewat klik kanan ikon tray → **Update aplikasi**.
-- Aplikasinya ngecek sendiri tiap ±30 detik, dan ngasih tau kalau ada versi baru di folder project ini.
-- Tombolnya baru aktif setelah aplikasinya dipasang sekali lewat `pasang.cmd`, karena di situ folder project ini dicatet.
+**Kalau lu pasang dari ZIP GitHub:**
+- Aplikasinya ngecek GitHub sendiri (1 menit setelah nyala, terus tiap 6 jam, plus tiap buka ⚙ Setelan).
+- Kalau ada versi baru, muncul notif **"Ada versi baru Soundboard"**. Buka ⚙ Setelan → kartu **Aplikasi** → **🔄 Update dari GitHub**. Aplikasinya download versi terbaru, masang, terus kebuka lagi sendiri. Suara & setelan lu gak ilang.
+- Nomor versi yang lagi kepasang keliatan di kartu itu juga (file `VERSION`).
+
+**Kalau lu ngoding di folder project ini (hasil `git clone`):**
+- Abis kodenya diubah, buka ⚙ Setelan → kartu **Aplikasi** → **🔄 Update aplikasi** (atau klik kanan ikon tray → **Update aplikasi**). Yang dipasang kode di folder lu, bukan dari GitHub.
+- Aplikasinya ngecek folder ini tiap ±30 detik. Tombolnya aktif setelah aplikasinya dipasang sekali lewat `pasang.cmd`.
+
+**Buat yang ngerilis versi baru:** naikin nomor di file `VERSION` (misal `1.1.0` → `1.2.0`) bareng perubahan kodenya, terus upload ke GitHub. Aplikasi yang dipasang dari ZIP bakal ngasih notif.
 
 ## Lisensi
 

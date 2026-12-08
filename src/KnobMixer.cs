@@ -807,6 +807,103 @@ namespace KnobMixer
                 WorkingDirectory = root
             });
         }
+
+        // ---------- updates from GitHub (for people who installed from the repo's ZIP) ----------
+        // A source folder that is a git checkout (has .git) is a dev folder: it updates from that folder as above
+        // and never checks GitHub. Any other install checks the VERSION file on GitHub and can download + install.
+        public const string GitHubRepo = "officialfathurrizkias/smc-pad-soundboard";
+        const string VersionUrl = "https://raw.githubusercontent.com/" + GitHubRepo + "/main/VERSION";
+        const string ZipUrl = "https://github.com/" + GitHubRepo + "/archive/refs/heads/main.zip";
+
+        public static bool IsDevFolder(string root)
+        {
+            try { return root != null && Directory.Exists(Path.Combine(root, ".git")); } catch { return false; }
+        }
+
+        public static bool ValidVersion(string v)
+        {
+            return v != null && System.Text.RegularExpressions.Regex.IsMatch(v, @"^\d{1,4}(\.\d{1,4}){1,3}$");
+        }
+
+        // VERSION next to the exe (copied there by build.ps1). Read once: it only changes with a reinstall,
+        // and a reinstall restarts the app.
+        static string installedVersion;
+        public static string InstalledVersion()
+        {
+            if (installedVersion == null)
+            {
+                string v = "";
+                try { v = File.ReadAllText(Here("VERSION")).Trim(); } catch { }
+                installedVersion = ValidVersion(v) ? v : "";
+            }
+            return installedVersion;
+        }
+
+        // True if remote is a newer version than local (an unknown local version counts as older).
+        public static bool Newer(string remote, string local)
+        {
+            if (!ValidVersion(remote)) return false;
+            if (!ValidVersion(local)) return true;
+            return new Version(remote) > new Version(local);
+        }
+
+        // Latest version number on GitHub. Runs on a pool thread; throws on network errors.
+        public static Task<string> LatestVersionAsync() { return LatestVersionAsync(VersionUrl); }
+        public static Task<string> LatestVersionAsync(string url)
+        {
+            return Task.Run(() =>
+            {
+                ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+                var req = (HttpWebRequest)WebRequest.Create(url + "?t=" + DateTime.UtcNow.Ticks);   // skip caches
+                req.Timeout = 15000;
+                req.ReadWriteTimeout = 15000;
+                req.UserAgent = "Soundboard-updater";
+                req.CachePolicy = new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
+                using (var resp = (HttpWebResponse)req.GetResponse())
+                using (var sr = new StreamReader(resp.GetResponseStream()))
+                {
+                    var buf = new char[64];
+                    int n = sr.Read(buf, 0, buf.Length);
+                    return new string(buf, 0, Math.Max(0, n)).Trim();
+                }
+            });
+        }
+
+        // PowerShell that downloads the repo's ZIP into baseDir\smc-pad-soundboard and runs its build.ps1
+        // (-Install when install is true). The old copy is only replaced after the download unpacked fine,
+        // and build.ps1 compiles before it closes the running app, so a failed update leaves the app as it was.
+        public static string GitHubScript(string baseDir, bool install)
+        {
+            string b = baseDir.Replace("'", "''");
+            return
+                "$Host.UI.RawUI.WindowTitle = 'Update Soundboard dari GitHub'; " +
+                "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; " +
+                "try { " +
+                "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; " +
+                "$base = '" + b + "'; New-Item -ItemType Directory -Force $base | Out-Null; " +
+                "$zip = Join-Path $base 'unduhan.zip'; $tmp = Join-Path $base 'baru'; $dst = Join-Path $base 'smc-pad-soundboard'; " +
+                "Write-Host 'Download versi terbaru dari GitHub...'; " +
+                "Invoke-WebRequest -UseBasicParsing -Uri '" + ZipUrl + "' -OutFile $zip; " +
+                "if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }; " +
+                "Expand-Archive -Path $zip -DestinationPath $tmp -Force; " +
+                "$src = @(Get-ChildItem $tmp -Directory)[0].FullName; " +
+                "if (-not (Test-Path (Join-Path $src 'build.ps1'))) { throw 'Isi download-annya gak lengkap (build.ps1 gak ada).' }; " +
+                "if (Test-Path $dst) { Remove-Item $dst -Recurse -Force }; " +
+                "Move-Item $src $dst; Remove-Item $tmp -Recurse -Force; Remove-Item $zip -Force; " +
+                "& (Join-Path $dst 'build.ps1')" + (install ? " -Install" : "") + "; Start-Sleep -Seconds 2 " +
+                "} catch { Write-Host ''; Write-Host ('Update gagal: ' + $_) -ForegroundColor Red; Read-Host 'Tekan Enter buat nutup' }";
+        }
+
+        public static void StartGitHub()
+        {
+            string baseDir = Path.Combine(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KnobMixer"), "sumber-github");
+            string enc = Convert.ToBase64String(Encoding.Unicode.GetBytes(GitHubScript(baseDir, true)));
+            Process.Start(new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -EncodedCommand " + enc)
+            {
+                UseShellExecute = false,
+                WorkingDirectory = Path.GetTempPath()
+            });
+        }
     }
 
     static class AutoStart
@@ -1467,7 +1564,7 @@ namespace KnobMixer
             updateItem = new ToolStripMenuItem("Update aplikasi");
             updateItem.Click += delegate { StartUpdate(); };
             menu.Items.Add(updateItem);
-            menu.Opening += delegate { autoItem.Checked = AutoStart.IsOn(); CheckUpdate(); };
+            menu.Opening += delegate { autoItem.Checked = AutoStart.IsOn(); CheckUpdate(); MaybeCheckGitHub(true); };
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Keluar", null, delegate { reallyExit = true; Close(); });
             tray.ContextMenuStrip = menu;
@@ -1523,6 +1620,7 @@ namespace KnobMixer
                 CheckSoundboardAlive();
                 // Ada kode baru di folder project? (tiap ±30 detik; cuma liat tanggal file, ringan)
                 if (++updTick % 10 == 0 && CheckUpdate()) PushState();
+                MaybeCheckGitHub(false);   // GitHub installs only; cheap no-op until it is time
             };
             CheckUpdate();
             refreshTimer.Start();
@@ -2072,7 +2170,9 @@ namespace KnobMixer
                 { "upd", new Dictionary<string, object> {
                     { "ok", updRoot != null }, { "avail", updAvail },
                     { "when", updSrc > 0 ? new DateTime(updSrc, DateTimeKind.Utc).ToLocalTime()
-                        .ToString("d MMM yyyy, HH:mm", new System.Globalization.CultureInfo("id-ID")) : "" } } } };
+                        .ToString("d MMM yyyy, HH:mm", new System.Globalization.CultureInfo("id-ID")) : "" },
+                    { "ver", Updater.InstalledVersion() }, { "gh", ghMode }, { "ghAvail", ghMode && ghAvail },
+                    { "ghLatest", ghLatest }, { "ghChecking", ghChecking }, { "ghErr", ghError ?? "" } } } };
         }
 
         void PushState()
@@ -2145,7 +2245,10 @@ namespace KnobMixer
                         break;
                     }
                 case "update": if (c.IsApp) StartUpdate(); break;
-                case "updCheck": if (!CheckUpdate()) bridge.Send(c, BuildState()); else PushState(); break;
+                case "updCheck":
+                    if (!CheckUpdate()) bridge.Send(c, BuildState()); else PushState();
+                    MaybeCheckGitHub(true);
+                    break;
             }
         }
 
@@ -2156,6 +2259,15 @@ namespace KnobMixer
         long updSrc;             // kapan kodenya terakhir diubah (UTC ticks)
         int updTick;
         DateTime updStarted = DateTime.MinValue;
+        // GitHub updates: on for any install whose source folder is not a git checkout (see Updater.IsDevFolder).
+        bool ghMode;
+        bool ghAvail;            // GitHub has a newer VERSION than the installed one
+        bool ghChecking;
+        string ghLatest = "";    // last VERSION read from GitHub
+        string ghError;          // last check failed (offline etc.)
+        string ghNotified;       // version already announced with a popup this session
+        DateTime ghLastCheck = DateTime.MinValue;
+        readonly DateTime appStarted = DateTime.UtcNow;
 
         // Balikin true kalau statusnya berubah (biar halaman soundboard dikabarin).
         bool CheckUpdate()
@@ -2169,16 +2281,62 @@ namespace KnobMixer
                 if (root != null) { src = Updater.SourceStamp(root); avail = src > Updater.InstalledStamp(); }
             }
             catch { }
-            bool changed = root != updRoot || avail != updAvail || src != updSrc;
-            updRoot = root; updAvail = avail; updSrc = src;
-            if (updateItem != null) updateItem.Text = avail ? "Update aplikasi (ada versi baru)" : "Update aplikasi";
+            bool gh = !Updater.IsDevFolder(root);
+            bool changed = root != updRoot || avail != updAvail || src != updSrc || gh != ghMode;
+            updRoot = root; updAvail = avail; updSrc = src; ghMode = gh;
+            UpdateMenuText();
             return changed;
+        }
+
+        void UpdateMenuText()
+        {
+            if (updateItem != null)
+                updateItem.Text = updAvail || (ghMode && ghAvail) ? "Update aplikasi (ada versi baru)" : "Update aplikasi";
+        }
+
+        // Check GitHub for a newer version: 1 minute after start, then every 6 hours (soon = the user is looking
+        // at the update card / tray menu: at most every 10 minutes). Never runs for a dev folder.
+        async void MaybeCheckGitHub(bool soon)
+        {
+            if (!ghMode || ghChecking) return;
+            var now = DateTime.UtcNow;
+            if (soon ? now - ghLastCheck < TimeSpan.FromMinutes(10)
+                     : now - appStarted < TimeSpan.FromMinutes(1) || now - ghLastCheck < TimeSpan.FromHours(6)) return;
+            ghChecking = true;
+            ghLastCheck = now;
+            PushState();
+            string latest = null, err = null;
+            try { latest = await Updater.LatestVersionAsync(); }
+            catch (Exception ex) { err = ex.Message; }
+            ghChecking = false;
+            if (IsDisposed) return;
+            if (latest != null && !Updater.ValidVersion(latest)) { err = "Nomor versi di GitHub gak kebaca."; latest = null; }
+            if (latest != null)
+            {
+                ghLatest = latest;
+                ghAvail = Updater.Newer(latest, Updater.InstalledVersion());
+                ghError = null;
+            }
+            else
+            {
+                ghError = err;
+                ghLastCheck = now - TimeSpan.FromHours(6) + TimeSpan.FromMinutes(30);   // offline: try again in 30 minutes
+            }
+            UpdateMenuText();
+            if (ghAvail && ghNotified != ghLatest)
+            {
+                ghNotified = ghLatest;
+                osd.ShowInfo("Ada versi baru Soundboard", "Versi " + ghLatest + " udah ada di GitHub. Buka ⚙ Setelan → Update aplikasi.");
+            }
+            PushState();
         }
 
         void StartUpdate()
         {
             CheckUpdate();
-            if (updRoot == null)
+            // GitHub install: download the latest version. Local source edited since the last install: install that instead.
+            bool viaGitHub = ghMode && !updAvail;
+            if (!viaGitHub && updRoot == null)
             {
                 osd.ShowInfo("Update aplikasi", "Folder project-nya gak ketemu. Pasang sekali lewat pasang.cmd dulu.");
                 return;
@@ -2187,8 +2345,16 @@ namespace KnobMixer
             updStarted = DateTime.UtcNow;
             try
             {
-                Updater.Start(updRoot);
-                osd.ShowInfo("Update aplikasi", "Lagi masang versi terbaru… Soundboard ketutup bentar terus kebuka lagi.");
+                if (viaGitHub)
+                {
+                    Updater.StartGitHub();
+                    osd.ShowInfo("Update aplikasi", "Lagi download versi terbaru dari GitHub… Soundboard ketutup bentar terus kebuka lagi.");
+                }
+                else
+                {
+                    Updater.Start(updRoot);
+                    osd.ShowInfo("Update aplikasi", "Lagi masang versi terbaru… Soundboard ketutup bentar terus kebuka lagi.");
+                }
             }
             catch (Exception ex)
             {

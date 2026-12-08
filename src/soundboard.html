@@ -330,7 +330,7 @@
       <h3>Aplikasi</h3>
       <p class="muted small" id="updInfo">Ngecek versi…</p>
       <button id="updBtn" class="full" disabled>🔄 Update aplikasi</button>
-      <p class="muted small">Masang versi terbaru dari folder project. Soundboard ketutup bentar terus kebuka lagi sendiri. Suara &amp; setelan lu gak ilang.</p>
+      <p class="muted small" id="updNote">Masang versi terbaru dari folder project. Soundboard ketutup bentar terus kebuka lagi sendiri. Suara &amp; setelan lu gak ilang.</p>
     </section>
 
     <section class="card km" id="kmCard">
@@ -1279,6 +1279,7 @@ function showView(v, focusSel = '') {
   gear.textContent = view === 'settings' ? '← Balik ke pad' : '⚙';
   gear.classList.toggle('back', view === 'settings');
   gear.title = view === 'settings' ? 'Balik ke halaman pad' : 'Setelan';
+  if (view === 'settings' && IN_APP) kmSend({ t: 'updCheck' });   // refresh the update card (and ask GitHub, max every 10 min)
   const el = focusSel && $(focusSel);
   if (el) {
     if (el.tagName === 'DETAILS') el.open = true;
@@ -2065,17 +2066,36 @@ function kmRenderLive() {
 }
 
 // Kartu "Aplikasi" di Setelan: tombol update. Cuma ada di dalam aplikasi Soundboard (bukan tab Chrome).
+// Two kinds of install: a dev folder (updates from the project folder) and a GitHub install (u.gh:
+// the app checks the repo's VERSION file and the button downloads + installs the latest version).
 function renderUpdate() {
   const card = $('#updCard');
   card.hidden = !IN_APP;
   if (!IN_APP) return;
   const u = km.authed && km.state && km.state.upd;
-  const btn = $('#updBtn'), info = $('#updInfo');
+  const btn = $('#updBtn'), info = $('#updInfo'), note = $('#updNote');
   if (!u) { info.textContent = 'Nunggu sambungan ke aplikasi…'; btn.disabled = true; return; }
-  if (!u.ok) { info.textContent = 'Tombol ini aktif setelah aplikasinya dipasang sekali lewat pasang.cmd.'; btn.disabled = true; }
-  else if (u.avail) { info.textContent = '✨ Ada versi baru (kodenya diubah ' + u.when + ').'; btn.disabled = false; }
-  else { info.textContent = '✓ Udah versi terbaru.'; btn.disabled = true; }
-  const avail = !!(u.ok && u.avail);
+  const ver = u.ver ? 'Versi ' + u.ver + '. ' : '';
+  let avail;
+  if (u.gh) {
+    avail = !!(u.avail || u.ghAvail);
+    if (u.avail) info.textContent = ver + '✨ Ada perubahan kode di folder lu yang belum kepasang.';
+    else if (u.ghAvail) info.textContent = ver + '✨ Versi baru ' + u.ghLatest + ' udah ada di GitHub.';
+    else if (u.ghChecking) info.textContent = ver + 'Ngecek GitHub…';
+    else if (u.ghLatest) info.textContent = ver + '✓ Udah versi terbaru.';
+    else if (u.ghErr) info.textContent = ver + 'Gak bisa ngecek GitHub (internet mati?). Nanti dicoba lagi.';
+    else info.textContent = ver + 'Bentar lagi ngecek versi terbaru di GitHub.';
+    btn.textContent = u.avail ? '🔄 Update aplikasi' : '🔄 Update dari GitHub';
+    note.textContent = 'Download versi terbaru dari GitHub terus dipasang. Soundboard ketutup bentar terus kebuka lagi sendiri. Suara & setelan lu gak ilang.';
+  } else {
+    avail = !!(u.ok && u.avail);
+    if (!u.ok) info.textContent = 'Tombol ini aktif setelah aplikasinya dipasang sekali lewat pasang.cmd.';
+    else if (u.avail) info.textContent = ver + '✨ Ada versi baru (kodenya diubah ' + u.when + ').';
+    else info.textContent = ver + '✓ Udah versi terbaru.';
+    btn.textContent = '🔄 Update aplikasi';
+    note.textContent = 'Masang versi terbaru dari folder project. Soundboard ketutup bentar terus kebuka lagi sendiri. Suara & setelan lu gak ilang.';
+  }
+  btn.disabled = !avail;
   if (avail && updWasAvail === false) toast('✨ Ada versi baru Soundboard. Buka ⚙ Setelan → Update aplikasi.');
   updWasAvail = avail;
 }
