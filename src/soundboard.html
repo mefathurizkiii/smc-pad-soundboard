@@ -11,6 +11,7 @@
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   html, body { margin: 0; background: var(--bg); color: var(--text);
     font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   header { display: flex; align-items: center; gap: 20px;
@@ -39,19 +40,21 @@
 
   /* Main: pad di kiri, volume di kanan. Setelan: kartu-kartu. */
   main { padding: 20px 24px 40px; }
-  /* Lebar papan pad ngikutin tinggi layar, biar 4 baris pad selalu kelihatan tanpa scroll. */
-  .view-main { --board: clamp(440px, calc(100vh - 150px), 700px);
+  main:has(> #viewMain:not([hidden])) { padding-bottom: 16px; }
+  /* Lebar papan pad ngikutin tinggi layar, biar 4 baris pad selalu kelihatan tanpa scroll.
+     --board-fit is measured by fitBoard() (it also counts banners & the help box); the calc() is the fallback. */
+  .view-main { --board: clamp(260px, var(--board-fit, calc(100vh - 150px)), 700px);
     display: grid; grid-template-columns: minmax(0, var(--board)) 300px; gap: 24px; justify-content: center; }
-  .view-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; max-width: 1024px;
-    margin: 0 auto; align-items: start; }
-  .view-settings .km, .view-settings .adv { grid-column: 1 / -1; }
-  .view-settings .card { margin-bottom: 0; }
+  /* Settings: cards flow in two balanced columns (no gaps under short cards); the big ones span both. */
+  .view-settings { columns: 2; column-gap: 16px; max-width: 1024px; margin: 0 auto; }
+  .view-settings > .card { break-inside: avoid; margin: 0 0 16px; }
+  .view-settings .km, .view-settings .adv { column-span: all; }
   @media (max-width: 1000px) { .view-main { grid-template-columns: minmax(0, var(--board)); } }
-  @media (max-width: 760px) { .view-settings { grid-template-columns: 1fr; } }
+  @media (max-width: 760px) { .view-settings { columns: 1; } }
 
-  .board-top { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+  .board { container-type: inline-size; min-width: 0; }
+  .board-top { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
   .board-top button, header button { white-space: nowrap; }
-  @media (max-width: 560px) { .help-txt { display: none; } .tabs button { padding: 8px 14px; } }
   .tabs { display: flex; gap: 4px; background: var(--panel); padding: 4px; border-radius: 10px;
     border: 1px solid var(--line); }
   .tabs button { position: relative; border: none; background: transparent; color: var(--muted);
@@ -69,22 +72,35 @@
   .stop-btn.live:hover { background: #f05257; }
   .stop-ico { width: 12px; height: 12px; border-radius: 2px; background: currentColor; }
   .stop-btn kbd { opacity: .75; }
-  .help { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 16px;
-    margin-bottom: 14px; font-size: 14px; }
+  /* Narrow board: the top row gets smaller instead of wrapping (a second row would push pads off screen).
+     These come after the normal rules on purpose: a container query adds no weight, so later wins. */
+  @container (max-width: 560px) { .help-txt, .stop-btn kbd { display: none; } .tabs button { padding: 8px 14px; } .stop-btn { padding: 9px 13px; } }
+  @container (max-width: 380px) { .stop-txt { display: none; } .tabs button { padding: 8px 10px; } }
+  /* "Cara pakai" floats over the pads instead of pushing them down (they must stay on screen). */
+  .help { position: absolute; top: 0; left: 0; right: 0; z-index: 6; background: var(--panel); border: 1px solid #3a3a48;
+    border-radius: 12px; padding: 10px 16px; font-size: 14px; box-shadow: 0 12px 40px rgba(0, 0, 0, .55); }
   .help ul { margin: 0; padding-left: 18px; }
   .help li { margin: 4px 0; }
 
+  .grid-wrap { position: relative; }
   .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
-  .pad { --h: 320; position: relative; aspect-ratio: 1; border-radius: 14px; background: #1a1a22;
+  /* Bank kosong: satu petunjuk di tengah papan (pad di sekelilingnya tetap bisa di-drop & diklik). */
+  .empty-bank { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+  .empty-card { pointer-events: auto; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center;
+    padding: 18px 22px; border-radius: 14px; background: rgba(22, 22, 29, .94); border: 1px solid var(--line);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, .5); max-width: 80%; }
+  .empty-card b { font-size: 15px; }
+  .empty-card span { color: var(--muted); font-size: 13px; }
+  .pad { --h: 320; --s: 45%; position: relative; aspect-ratio: 1; border-radius: 14px; background: #1a1a22;
     border: 1px solid var(--line); padding: 10px 11px; cursor: pointer; display: flex; flex-direction: column;
-    overflow: hidden; user-select: none; outline: none;
+    overflow: hidden; user-select: none; outline: none; container-type: inline-size;
     transition: box-shadow .15s, background .15s, border-color .15s; }
   .pad:focus-visible { box-shadow: 0 0 0 2px #fff; }
   /* Pad kosong: tipis aja, cukup tanda "+". Tulisannya muncul pas kursor lewat. */
   .pad:not(.filled) { background: transparent; border: 1px dashed #2e2e3a; }
   .pad:not(.filled):hover { background: #15151c; border-color: #464656; }
-  .pad.filled { background: linear-gradient(160deg, hsl(var(--h) 45% 21%), hsl(var(--h) 35% 12%));
-    border-color: hsl(var(--h) 45% 32%); }
+  .pad.filled { background: linear-gradient(160deg, hsl(var(--h) var(--s) 21%), hsl(var(--h) calc(var(--s) - 10%) 12%));
+    border-color: hsl(var(--h) var(--s) 32%); }
   .pad.playing { background: radial-gradient(circle at 50% 55%, hsl(var(--h) 100% 72%), hsl(var(--h) 90% 45%) 72%);
     border-color: hsl(var(--h) 100% 78%); box-shadow: 0 0 26px hsl(var(--h) 100% 60% / .55); }
   .pad.hit { animation: hit .12s ease-out; }
@@ -92,22 +108,27 @@
   .pad.learn { outline: 2px dashed #ffc4f5; outline-offset: 3px; animation: pulse 1s ease-in-out infinite; }
   @keyframes pulse { 50% { outline-color: transparent; } }
   .pad.drop { outline: 2px solid #fff; outline-offset: 2px; }
-  .pad .top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #6f6f7e; }
+  .pad .top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); }
   .pad .top .num { font-weight: 600; }
   .pad.filled .top { color: hsl(var(--h) 30% 70%); }
   .pad.playing .top { color: rgba(255,255,255,.9); }
   .pad .name { margin-top: auto; font-weight: 700; font-size: 16px; line-height: 1.25; display: -webkit-box;
-    -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+    -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; flex: none; }
   .pad .plus { margin: auto; font-size: 30px; line-height: 1; color: #3c3c4a; font-weight: 300; }
   .pad .empty-hint { position: absolute; left: 0; right: 0; bottom: 12px; text-align: center; font-size: 12px;
     color: #8b8b99; opacity: 0; transition: opacity .15s; }
   .pad:not(.filled):hover .plus { color: #8b8b99; }
   .pad:not(.filled):hover .empty-hint { opacity: 1; }
-  .pad .chips { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 6px; min-height: 18px; align-items: center; }
+  .pad .chips { display: flex; gap: 4px; flex-wrap: nowrap; overflow: hidden; margin-top: 6px; min-height: 18px; align-items: center; }
   .chip { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 6px; background: rgba(255,255,255,.1);
     color: rgba(255,255,255,.85); white-space: nowrap; }
   .chip.warn { background: #5a2a10; color: #ffc89a; }
   .pad .note { margin-left: auto; font: 11px ui-monospace, Consolas, monospace; color: rgba(255,255,255,.5); }
+  /* Smaller pads: fewer, smaller lines, so the name never runs under the chips. Widths are the pad's inside
+     (pad minus 24 px padding & border): 116 = 140 px pad, 81 = 105 px, 56 = 80 px. Kept after the normal rules. */
+  @container (max-width: 116px) { .pad .name { font-size: 14px; -webkit-line-clamp: 2; } }
+  @container (max-width: 81px) { .pad .name { font-size: 13px; } .pad .chips { display: none; } }
+  @container (max-width: 56px) { .pad .name { font-size: 12px; -webkit-line-clamp: 1; } .pad .top kbd { display: none; } }
   .pad .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; }
   .pad .bar i { display: block; height: 100%; width: 100%; transform: scaleX(0); transform-origin: left; background: rgba(255,255,255,.9); }
   .pad.playing .bar i { will-change: transform; }   /* own GPU layer only while playing */
@@ -165,6 +186,11 @@
     color: var(--text); width: min(460px, 94vw); max-height: 94vh; overflow: auto; }
   dialog::backdrop { background: rgba(0,0,0,.6); }
   .ed { padding: 18px 20px; }
+  .ed:focus { outline: none; }
+  /* Pad editor: two columns (sound | how it plays), so it fits a laptop screen without scrolling. */
+  #editor { width: min(760px, 94vw); }
+  .ed-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px; }
+  @media (max-width: 720px) { .ed-cols { grid-template-columns: 1fr; } }
   .ed-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
   .ed-head h2 { margin: 0; font-size: 17px; }
   .x { background: none; border: none; font-size: 16px; color: var(--muted); }
@@ -197,7 +223,6 @@
   .km-offline { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
   .km-tools { display: flex; gap: 8px; align-items: center; margin: 12px 0 4px; flex-wrap: wrap; }
   .km-hint { font-size: 12px; color: var(--muted); margin: 6px 0 8px; min-height: 16px; }
-  .km-auto { margin: 0 0 0 4px; font-size: 13px; }
   .km-hint.act { color: #ffc4f5; }
   .km-hint.err { color: #ff8a8a; }
   /* Baris knob di Setelan: nomor | ngatur apa | volume | % | tombol pasang */
@@ -214,7 +239,8 @@
   .km-tech { font: 11px ui-monospace, Consolas, monospace; color: var(--muted); margin-top: 3px; }
   .km-tech button { padding: 1px 6px; font: inherit; color: inherit; }
   .km-pct { text-align: right; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .km-none { grid-column: span 2; font-size: 13px; color: #6f6f7e; }
+  .km-none { grid-column: span 2; font-size: 13px; color: var(--muted); }
+  .km-more { margin: 4px 0 0 6px; font-size: 13px; }
   .km-row button[data-km-learn], .km-row button[data-km-btnlearn] { padding: 6px 8px; font-size: 13px; }
   .km-row input[type=range]:disabled { opacity: .35; }
   .km-sub { margin: 16px 0 6px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 12px;
@@ -244,20 +270,20 @@
 </header>
 
 <div id="dupBanner" class="banner wizard" hidden style="cursor:default">
-  <span class="grow"><span id="dupText">⚠️ Soundboard udah kebuka di tab lain. Di tab ini pad, knob, dan suara dimatiin biar gak bunyi dobel atau saling timpa setelan.</span>
-    <span class="sub">Tutup tab ini dan pakai tab yang satunya, atau pindahin soundboard-nya ke tab ini.</span></span>
+  <span class="grow"><span id="dupText">⚠️ Soundboard udah kebuka di tab lain, jadi tab ini dimatiin.</span>
+    <span class="sub">Pakai tab yang satunya, atau pindahin ke sini.</span></span>
   <button class="primary" id="dupTake">Pakai di tab ini</button>
 </div>
 <div id="movedBanner" class="banner wizard" hidden style="cursor:default">
-  <span class="grow">✅ Soundboard sekarang udah jadi <b>aplikasi Soundboard</b>. Tab Chrome ini gak dipakai lagi.
-    <span class="sub">Belum mindahin suara? Klik "Simpen backup" di sini, terus di aplikasinya pilih Setelan → Backup → Pulihin dari backup.</span></span>
+  <span class="grow">✅ Soundboard udah pindah ke <b>aplikasi Soundboard</b>. Tab ini gak dipakai lagi.
+    <span class="sub">Mau bawa suaranya? Simpen backup di sini, terus pulihin di aplikasinya (Setelan → Backup).</span></span>
   <button id="movedBackup">💾 Simpen backup</button>
 </div>
-<div id="audioBanner" class="banner" hidden>🔇 Audio masih tidur. Klik di mana aja di halaman ini sekali, habis itu pad-nya bisa bunyi.</div>
+<div id="audioBanner" class="banner" hidden>🔇 Klik di mana aja sekali biar suaranya bisa bunyi.</div>
 
 <div id="wizardBanner" class="banner wizard" hidden>
   <div class="grow"><span id="wizText"></span>
-    <span class="sub">Urutannya ikutin tulisan PAD1–PAD16 di alat. Kalau alat lu punya PAD BANK, samain dulu bank-nya.</span></div>
+    <span class="sub">Ikutin urutan PAD1–16 di alat. Samain dulu PAD BANK-nya.</span></div>
   <button id="wizSkip">Lewati pad ini</button>
   <button id="wizCancel">Selesai</button>
 </div>
@@ -272,17 +298,26 @@
           <button data-bank="B">Bank B</button>
         </div>
         <button id="helpBtn" class="ghost" aria-expanded="false" title="Cara pakai">❔<span class="help-txt"> Cara pakai</span></button>
-        <button id="stopAll" class="stop-btn" title="Matiin semua suara (Esc)"><span class="stop-ico"></span>Stop semua <kbd>Esc</kbd></button>
+        <button id="stopAll" class="stop-btn" title="Stop semua suara (Esc)" aria-label="Stop semua suara"><span class="stop-ico"></span><span class="stop-txt">Stop semua</span> <kbd>Esc</kbd></button>
       </div>
-      <div id="helpBox" class="help" hidden>
-        <ul>
-          <li><b>Main suara:</b> pencet pad di alat, klik pad di layar, atau pakai keyboard (tombolnya ada di pojok kanan atas tiap pad).</li>
-          <li><b>Isi suara:</b> seret file audio (mp3, wav, ogg) ke pad, atau klik pad yang kosong.</li>
-          <li><b>Ubah pad</b> (nama, cara main, fade, volume, warna): klik kanan pad, atau klik ✎ di pojoknya.</li>
-          <li><b>Matiin semua suara:</b> tombol Stop semua, atau <kbd>Esc</kbd>.</li>
-        </ul>
+      <div class="grid-wrap">
+        <div id="helpBox" class="help" hidden>
+          <ul>
+            <li><b>Main:</b> pencet pad di alat, klik pad, atau tombol keyboard di pojok pad.</li>
+            <li><b>Isi suara:</b> seret file audio ke pad, atau klik pad kosong.</li>
+            <li><b>Ubah pad:</b> klik kanan pad, atau ✎ di pojoknya.</li>
+            <li><b>Stop semua:</b> tombol merah, atau <kbd>Esc</kbd>.</li>
+          </ul>
+        </div>
+        <div id="grid" class="grid"></div>
+        <div id="emptyBank" class="empty-bank" hidden>
+          <div class="empty-card">
+            <b id="emptyTitle">Bank A masih kosong</b>
+            <span>Seret file audio ke pad, atau coba dulu pakai suara contoh.</span>
+            <button class="primary" id="emptyDemo">Isi suara contoh</button>
+          </div>
+        </div>
       </div>
-      <div id="grid" class="grid"></div>
     </section>
 
     <aside class="side">
@@ -300,10 +335,11 @@
   <div id="viewSettings" class="view-settings" hidden>
     <section class="card" id="padCard">
       <h3>Pad</h3>
-      <button id="wizardBtn" class="full">Mapping pad</button>
-      <p class="muted small">Pencet PAD1 sampai PAD16 di alat secara berurutan, biar soundboard tau pad mana yang mana. Cukup sekali.</p>
-      <button id="demoBtn" class="full">Isi suara contoh</button>
-      <label class="check"><input type="checkbox" id="exclusive"> Satu suara aja (suara baru motong yang lama)</label>
+      <div class="row wrap">
+        <button id="wizardBtn" title="Pencet PAD1–16 di alat berurutan, biar soundboard tau pad mana yang mana. Cukup sekali.">Mapping pad</button>
+        <button id="demoBtn">Isi suara contoh</button>
+      </div>
+      <label class="check"><input type="checkbox" id="exclusive"> Satu suara aja (yang baru motong yang lama)</label>
       <label class="check"><input type="checkbox" id="velocity"> Pukul keras = lebih kenceng</label>
     </section>
 
@@ -312,13 +348,13 @@
       <label>Suara keluar ke <select id="outMain"></select></label>
       <label>Monitor (biar lu ikut denger) <select id="outMon"></select></label>
       <button id="devNames" class="full">🔍 Cari speaker / headset</button>
-      <p class="muted small" id="devNamesHint">Biar nama speaker & headset muncul di daftar, Chrome minta izin mic sekali. Mic-nya gak dipakai kok.</p>
-      <p class="muted small" id="outHint">Buat Discord: pilih <b>CABLE Input</b> di "Suara keluar ke", set Monitor ke headset lu, terus di Discord pakai <b>CABLE Output</b> sebagai mic.</p>
+      <p class="muted small" id="devNamesHint">Biar nama speaker muncul. Mic-nya gak dipakai.</p>
+      <p class="muted small" id="outHint">Buat Discord: keluarin ke <b>CABLE Input</b>, Monitor ke headset, mic Discord pakai <b>CABLE Output</b>.</p>
     </section>
 
     <section class="card" id="backupCard">
       <h3>Backup</h3>
-      <p class="muted small">Simpen semua suara, mapping pad, & setelan ke satu file. Berguna buat pindah PC, pindah ke aplikasi, atau kalau soundboard-nya ke-reset.</p>
+      <p class="muted small">Semua suara &amp; setelan dalam 1 file, buat pindah PC atau jaga-jaga.</p>
       <div class="row wrap">
         <button id="backupSave">💾 Simpen backup</button>
         <button id="backupLoad">📂 Pulihin dari backup</button>
@@ -330,37 +366,39 @@
       <h3>Aplikasi</h3>
       <p class="muted small" id="updInfo">Ngecek versi…</p>
       <button id="updBtn" class="full" disabled>🔄 Update aplikasi</button>
-      <p class="muted small" id="updNote">Masang versi terbaru dari folder project. Soundboard ketutup bentar terus kebuka lagi sendiri. Suara &amp; setelan lu gak ilang.</p>
+      <p class="muted small" id="updNote">Aplikasinya restart sebentar. Suara &amp; setelan aman.</p>
+      <label class="check"><input type="checkbox" id="kmAuto"> Buka otomatis pas Windows nyala</label>
     </section>
 
     <section class="card km" id="kmCard">
       <div class="km-head">
         <h3>Knob &amp; tombol di alat</h3>
-        <div class="km-status"><span class="dot" id="kmDot"></span><span id="kmStatusText">Nyari Knob Mixer…</span></div>
+        <div class="km-status"><span class="dot" id="kmDot"></span><span id="kmStatusText">Nyambungin…</span></div>
       </div>
       <div id="kmOffline" class="km-offline"></div>
       <div id="kmBody" hidden>
         <div class="km-tools">
           <button id="kmWizard">Mapping knob 1–8</button>
           <button id="kmRefresh" title="Cari ulang alat MIDI & daftar aplikasi">↻ Cari ulang</button>
-          <label class="check km-auto"><input type="checkbox" id="kmAuto"> Nyalain Knob Mixer otomatis pas Windows nyala</label>
           <span id="kmLast" class="muted small mono"></span>
         </div>
         <div id="kmHint" class="km-hint"></div>
-        <div class="km-sub">Knob <span>· tiap knob ngatur volume satu aplikasi</span></div>
+        <div class="km-sub">Knob <span>· volume per aplikasi</span></div>
         <div id="kmList"></div>
-        <div class="km-sub">Tombol <span>· buat play/pause, stop, next di YouTube, Spotify, dll</span></div>
+        <div class="km-sub">Tombol <span>· kontrol musik &amp; video</span></div>
         <div id="kmBtnList"></div>
       </div>
     </section>
 
     <details class="card adv" id="midiCard">
-      <summary><h3>Lanjutan</h3><span class="muted small">MIDI & info teknis, buat ngecek kalau ada masalah</span></summary>
-      <label>Sumber MIDI <select id="midiSrc">
-        <option value="km">Lewat Knob Mixer (disarankan)</option>
-        <option value="chrome">Langsung di Chrome</option>
-      </select></label>
-      <p class="muted small">"Lewat Knob Mixer" aman kalau alat dicabut-colok. "Langsung di Chrome" bisa bikin Chrome macet pas alat dicabut.</p>
+      <summary><h3>Lanjutan</h3><span class="muted small">Info teknis, buat ngecek kalau ada masalah</span></summary>
+      <div id="midiSrcBox">
+        <label>Sumber MIDI <select id="midiSrc">
+          <option value="km">Lewat aplikasi Soundboard (disarankan)</option>
+          <option value="chrome">Langsung di Chrome</option>
+        </select></label>
+        <p class="muted small">"Langsung di Chrome" bisa bikin Chrome macet pas alat dicabut.</p>
+      </div>
       <label>Dengerin dari <select id="midiIn"><option value="">Semua input</option></select></label>
       <button id="midiReconnect" hidden title="Pakai kalau abis cabut-colok alat, pad-nya masih gak bunyi">↻ Sambung ulang MIDI</button>
       <p class="muted small" id="midiDetail"></p>
@@ -372,55 +410,60 @@
 </main>
 
 <dialog id="editor">
-  <form method="dialog" class="ed">
+  <!-- The form takes the focus on open (not the ✕ button), so no focus ring shows up by itself. -->
+  <form method="dialog" class="ed" tabindex="-1" autofocus>
     <div class="ed-head"><h2 id="edTitle">PAD</h2><button value="close" class="x" aria-label="Tutup">✕</button></div>
-    <label>Nama <input type="text" id="edName" maxlength="40" autocomplete="off"></label>
-    <span class="lbl">Suara</span>
-    <div id="edFile" class="muted small"></div>
-    <div class="row wrap">
-      <button type="button" id="edPick">Pilih file…</button>
-      <button type="button" id="edPlay">▶ Tes</button>
-      <button type="button" id="edClear" class="danger">Hapus suara</button>
-    </div>
-    <span class="lbl">Cara main</span>
-    <div class="seg" id="edMode">
-      <button type="button" data-mode="oneshot">Sekali main</button>
-      <button type="button" data-mode="loop">Loop on/off</button>
-      <button type="button" data-mode="hold">Tahan</button>
-    </div>
-    <p class="muted small" id="edModeHint"></p>
-    <span class="lbl">Fade</span>
-    <div class="seg" id="edFade">
-      <button type="button" data-fade="none">Tanpa fade</button>
-      <button type="button" data-fade="in">Fade in</button>
-      <button type="button" data-fade="out">Fade out</button>
-      <button type="button" data-fade="inout">In &amp; out</button>
-    </div>
-    <p class="muted small" id="edFadeHint"></p>
-    <div id="trimWrap" hidden>
-      <span class="lbl">Bagian yang dimainin <span id="trimVal" class="mono"></span></span>
-      <div class="trim" id="trimBox" title="Geser penanda pink buat nentuin mulai & selesai">
-        <canvas id="trimWave"></canvas>
-        <div class="shade" id="trimShadeL"></div><div class="shade" id="trimShadeR"></div>
-        <div class="hd" id="trimH0"></div><div class="hd end" id="trimH1"></div>
-        <div class="ph" id="trimPh" hidden></div>
+    <div class="ed-cols">
+      <div>
+        <label>Nama <input type="text" id="edName" maxlength="40" autocomplete="off"></label>
+        <span class="lbl">Suara <span id="edFile" class="muted"></span></span>
+        <div class="row wrap">
+          <button type="button" id="edPick">Pilih file…</button>
+          <button type="button" id="edPlay">▶ Tes</button>
+          <button type="button" id="edClear" class="danger">Hapus</button>
+        </div>
+        <div id="trimWrap" hidden>
+          <span class="lbl">Bagian yang dimainin <span id="trimVal" class="mono"></span></span>
+          <div class="trim" id="trimBox" title="Geser penanda pink buat nentuin mulai & selesai. ▶ Tes muterin bagian ini aja.">
+            <canvas id="trimWave"></canvas>
+            <div class="shade" id="trimShadeL"></div><div class="shade" id="trimShadeR"></div>
+            <div class="hd" id="trimH0"></div><div class="hd end" id="trimH1"></div>
+            <div class="ph" id="trimPh" hidden></div>
+          </div>
+          <div class="trim-row">
+            <label>Mulai <input type="number" id="trimStart" min="0" step="0.01"> dtk</label>
+            <label>Selesai <input type="number" id="trimEnd" min="0" step="0.01"> dtk</label>
+            <button type="button" id="trimReset" title="Balik ke lagu utuh">Semua</button>
+          </div>
+        </div>
       </div>
-      <div class="trim-row">
-        <label>Mulai <input type="number" id="trimStart" min="0" step="0.01"> dtk</label>
-        <label>Selesai <input type="number" id="trimEnd" min="0" step="0.01"> dtk</label>
-        <button type="button" id="trimReset" title="Balik ke lagu utuh">Semua</button>
+      <div>
+        <span class="lbl">Cara main</span>
+        <div class="seg" id="edMode">
+          <button type="button" data-mode="oneshot">Sekali main</button>
+          <button type="button" data-mode="loop">Loop</button>
+          <button type="button" data-mode="hold">Tahan</button>
+        </div>
+        <p class="muted small" id="edModeHint"></p>
+        <span class="lbl">Fade</span>
+        <div class="seg" id="edFade">
+          <button type="button" data-fade="none">Tanpa</button>
+          <button type="button" data-fade="in">In</button>
+          <button type="button" data-fade="out">Out</button>
+          <button type="button" data-fade="inout">In &amp; out</button>
+        </div>
+        <p class="muted small" id="edFadeHint"></p>
+        <span class="lbl">Volume pad <span id="edVolVal" class="mono"></span></span>
+        <input type="range" id="edVol" min="0" max="1.5" step="0.01">
+        <span class="lbl">Warna</span>
+        <div class="swatches" id="edHue"></div>
+        <span class="lbl">Pad di alat</span>
+        <div class="row wrap">
+          <span id="edMidi" class="muted small"></span>
+          <button type="button" id="edLearn">Pasang</button>
+          <button type="button" id="edUnmap">Lepas</button>
+        </div>
       </div>
-      <p class="muted small">Geser penanda pink di gelombang, atau ketik detiknya. ▶ Tes muterin bagian ini aja.</p>
-    </div>
-    <span class="lbl">Volume pad <span id="edVolVal" class="mono"></span></span>
-    <input type="range" id="edVol" min="0" max="1.5" step="0.01">
-    <span class="lbl">Warna</span>
-    <div class="swatches" id="edHue"></div>
-    <span class="lbl">Tombol di controller</span>
-    <div class="row wrap">
-      <span id="edMidi" class="mono"></span>
-      <button type="button" id="edLearn">Pelajari dari pad</button>
-      <button type="button" id="edUnmap">Lepas</button>
     </div>
   </form>
 </dialog>
@@ -429,7 +472,7 @@
   <form method="dialog" class="ed">
     <div class="ed-head"><h2>Pulihin dari backup?</h2><button value="cancel" class="x" aria-label="Tutup">✕</button></div>
     <p id="restoreInfo"></p>
-    <p class="muted small">Semua suara & setelan pad yang sekarang bakal <b>diganti</b> sama isi backup ini. Pilihan speaker & sumber MIDI di PC ini tetap.</p>
+    <p class="muted small">Semua suara &amp; setelan pad sekarang bakal <b>diganti</b>. Pilihan speaker tetap.</p>
     <div class="row wrap">
       <button value="ok" class="primary" id="restoreOk">Pulihin</button>
       <button value="cancel">Batal</button>
@@ -456,16 +499,18 @@ const MODE_TAG = { oneshot: '1x', loop: 'loop', hold: 'tahan' };
 const FADE_SEC = 1.5;
 const FADE_TAG = { none: '', in: ' ↗', out: ' ↘', inout: ' ↗↘' };
 const FADE_HINT = {
-  none: 'Langsung bunyi penuh, berhentinya juga langsung.',
-  in: 'Suara naik pelan-pelan pas mulai (±1,5 detik).',
-  out: 'Suara turun pelan-pelan pas dihentiin, dan pas mau habis (±1,5 detik).',
-  inout: 'Naik pelan-pelan pas mulai, turun pelan-pelan pas dihentiin atau mau habis (±1,5 detik).',
+  none: 'Langsung bunyi, langsung berhenti.',
+  in: 'Naik pelan ±1,5 detik pas mulai.',
+  out: 'Turun pelan ±1,5 detik pas distop / mau habis.',
+  inout: 'Naik & turun pelan ±1,5 detik.',
 };
 const MODE_HINT = {
-  oneshot: 'Main sampai habis. Pencet lagi pas masih bunyi = berhenti.',
-  loop: 'Pencet sekali = muter terus. Pencet lagi = berhenti.',
-  hold: 'Bunyi selama pad ditahan, lepas = berhenti.',
+  oneshot: 'Main sampai habis. Pencet lagi = stop.',
+  loop: 'Muter terus. Pencet lagi = stop.',
+  hold: 'Bunyi selama pad ditahan.',
 };
+// Page runs inside the Soundboard app (WebView2), not in a Chrome tab. Set by the app before this script runs.
+const IN_APP = !!window.__soundboardApp;
 
 const $ = s => document.querySelector(s);
 const keyOf = (bank, i) => bank + i;
@@ -506,7 +551,8 @@ function loadState() {
     if (!BANKS.includes(out.bank)) out.bank = 'A';
     if (!Number.isFinite(out.master)) out.master = 0.9;   // volume rusak (misal kesimpen null) → balik normal
     out.master = Math.min(1, Math.max(0, out.master));
-    if (out.midiSource !== 'chrome') out.midiSource = 'km';
+    // Inside the app the pads always come through the app (the "Langsung di Chrome" choice is hidden there).
+    if (out.midiSource !== 'chrome' || window.__soundboardApp) out.midiSource = 'km';
     // Setelan dari versi sebelumnya: note Bank B salah (kosong / 36–51). Reset sekali ke 52–67.
     // Bank A: pad yang note-nya kosong dibalikin ke 36–51. Suara, nama, mode gak diubah.
     if (!(s.mapVer >= 3)) {
@@ -594,7 +640,7 @@ async function applySink(out, sinkId, { quiet = false, force = false } = {}) {
     out.sinkFailed = false;
   } catch (e) {
     out.sinkFailed = true;
-    if (!quiet) toast('Gagal pindah output (' + e.name + '). Cek speaker / headset-nya nyambung, terus pilih lagi di Setelan → Output suara.');
+    if (!quiet) toast('Gagal pindah output (' + e.name + '). Cek speaker-nya, terus pilih lagi.');
   }
 }
 const outs = () => [main, monitor].filter(Boolean);
@@ -753,11 +799,11 @@ function probeDuration(file) {
 async function loadAudio(bank, i, file) {
   const k = keyOf(bank, i);
   if (file.size > MAX_FILE_MB * 1024 * 1024) {
-    toast(`"${file.name}" kegedean (lebih dari ${MAX_FILE_MB} MB). Potong dulu atau pakai versi yang lebih kecil.`);
+    toast(`"${file.name}" kegedean (maks ${MAX_FILE_MB} MB).`);
     return false;
   }
-  const tooLong = () => toast(`"${file.name}" kepanjangan (lebih dari ${MAX_MINUTES} menit). Potong dulu biar soundboard tetap enteng.`);
-  const tooMuch = () => toast(`Memori soundboard udah hampir penuh. Hapus suara yang panjang-panjang dulu, baru masukin "${file.name}".`);
+  const tooLong = () => toast(`"${file.name}" kepanjangan (maks ${MAX_MINUTES} menit).`);
+  const tooMuch = () => toast(`Memori hampir penuh. Hapus suara yang panjang dulu, baru masukin "${file.name}".`);
   const dur = await probeDuration(file);
   if (Number.isFinite(dur)) {
     if (dur > MAX_MINUTES * 60) { tooLong(); return false; }
@@ -772,7 +818,7 @@ async function loadAudio(bank, i, file) {
   catch {
     // File lama di penyimpanan jangan dibiarin (nanti pas refresh malah bunyi suara lama dengan nama baru).
     try { await idb.del(k); } catch {}
-    toast('Suara masuk, tapi gak bisa disimpen. Bakal ilang pas halaman di-refresh.');
+    toast('Suara masuk, tapi gak kesimpen. Bakal ilang pas dibuka ulang.');
   }
   stopVoice(k);
   buffers.set(k, buf);
@@ -819,7 +865,7 @@ async function addFilesNow(files, bank, startIdx) {
   let ok = 0;
   for (let n = 0; n < targets.length; n++) if (await loadAudio(bank, targets[n], list[n])) ok++;
   const left = list.length - targets.length;
-  if (left > 0) toast(`${left} file gak kebagian pad (bank ${bank} penuh). Pindah ke bank lain terus drop lagi.`);
+  if (left > 0) toast(`${left} file gak kebagian pad, bank ${bank} penuh.`);
   else if (ok > 1) toast(`${ok} suara masuk ke bank ${bank}.`);
 }
 // Suara dimuat satu-satu (biar gak makan memori barengan). Pad cuma dianggap kosong kalau filenya
@@ -851,8 +897,8 @@ async function restoreAudio(quiet = false) {
   }
   if (missing) save();
   if (quiet) {}
-  else if (failed) toast(`${failed} suara gagal dimuat. Coba refresh halaman (F5).`);
-  else if (skipped) toast(`${skipped} suara gak dimuat (kepanjangan / bikin crash). Buka pad-nya terus pilih file yang lebih pendek.`);
+  else if (failed) toast(`${failed} suara gagal dimuat. Coba buka ulang (F5).`);
+  else if (skipped) toast(`${skipped} suara gak kemuat. Ganti file-nya di pad yang ada tanda ⚠.`);
   render();
   return { failed, skipped };
 }
@@ -980,10 +1026,10 @@ function renderStatus() {
   else if (!started) { text = 'Nyiapin…'; target = ''; }
   else if (state.midiSource === 'km' && !kmOk) {
     target = '#kmCard';
-    if (km.denied) { kind = 'err'; text = 'Knob Mixer nolak soundboard ini'; }
-    else if (km.pending) { kind = 'wait'; text = 'Klik "Yes" di jendela Knob Mixer'; }
-    else if (km.ws) { kind = 'wait'; text = 'Nyambungin ke Knob Mixer…'; }
-    else { kind = 'err'; text = 'Knob Mixer belum jalan'; }
+    if (km.denied) { kind = 'err'; text = 'Sambungan ditolak'; }
+    else if (km.pending) { kind = 'wait'; text = 'Klik "Yes" di dialog yang muncul'; }
+    else if (km.ws) { kind = 'wait'; text = 'Nyambungin…'; }
+    else { kind = 'err'; text = IN_APP ? 'Belum nyambung' : 'Aplikasi Soundboard belum jalan'; }
   } else if (status.midiCls === 'on') { kind = 'ok'; text = '✓ Siap dipakai'; target = ''; }
   else if (status.midiCls === 'err') { kind = 'err'; text = 'Ada masalah sama MIDI'; }
   else { kind = 'wait'; text = 'Colok controller-nya dulu'; }
@@ -992,8 +1038,7 @@ function renderStatus() {
   $('#statusDot').className = 'dot' + (kind === 'ok' ? ' on' : kind ? ' ' + kind : '');
   $('#statusText').textContent = text;
   pill.dataset.target = target;
-  pill.title = [status.midiText, kmOk ? 'Knob Mixer nyambung' : 'Knob Mixer belum nyambung',
-                target ? 'Klik buat lihat detail & cara benerinnya' : ''].filter(Boolean).join('\n');
+  pill.title = [status.midiText, target ? 'Klik buat lihat detailnya' : ''].filter(Boolean).join('\n');
 }
 // Akses MIDI diminta sekali aja. Minta ulang bikin akses lama tetap hidup, jadi tiap pencetan kebaca dobel.
 let midiBind = null, midiAccess = null, midiNames = null, midiBindTimer = 0;
@@ -1027,15 +1072,16 @@ function kmMidiStatus(force = false) {
   if (state.midiSource !== 'km' || !started) return;
   if (!km.authed) {
     midiNames = null;   // pas Knob Mixer nyambung lagi, jangan dikira controller-nya baru dicolok
-    setMidi('err', km.denied ? 'Knob Mixer nolak soundboard ini (lihat Setelan)'
-      : km.pending ? 'Izinin soundboard di jendela Knob Mixer dulu'
-      : 'Knob Mixer belum jalan, pad belum bisa bunyi');
+    setMidi('err', km.denied ? 'Sambungan ditolak (lihat Setelan)'
+      : km.pending ? 'Klik "Yes" di dialog yang muncul dulu'
+      : 'Belum nyambung, pad belum bisa bunyi');
     return;
   }
   if (!km.state) return;
   showMidiInputs(Array.isArray(km.state.ports) ? km.state.ports.filter(p => typeof p === 'string') : [], force);
 }
 function renderMidiSrc() {
+  $('#midiSrcBox').hidden = IN_APP;   // inside the app there's only one sensible source
   $('#midiSrc').value = state.midiSource;
   $('#midiReconnect').hidden = state.midiSource !== 'chrome';
 }
@@ -1170,7 +1216,7 @@ function noteOn(ch, note, vel) {
     return;
   }
   const f = findSlot(ch, note);
-  if (!f) { toastOnce(`Pad itu belum nyambung ke pad di layar (note ${note}). Pakai "Mapping pad" di Setelan buat nyetel.`); return; }
+  if (!f) { toastOnce(`Pad itu belum dipasang (note ${note}). Atur lewat Setelan → Mapping pad.`); return; }
   if (f.bank !== state.bank) { state.bank = f.bank; save(); render(); renderPanel(); }
   if (!play(f.bank, f.i, vel)) {
     toastOnce(state.pads[f.bank][f.i].hasAudio
@@ -1247,8 +1293,10 @@ function padHTML(bank, i) {
     if (s.broken) chips.push('<span class="chip warn">⚠ Ganti file</span>');
   }
   const note = s.midi ? `<span class="note tech-only">N${esc(s.midi.note)}</span>` : '';
+  // Dark yellows turn muddy brown at normal saturation: give them more colour.
+  const hue = Number(s.hue) || 320, sat = hue >= 30 && hue <= 70 ? 75 : 45;
   return `<div class="pad${s.hasAudio ? ' filled' : ''}${learning ? ' learn' : ''}" role="button" tabindex="0"
-      data-i="${i}" data-key="${keyOf(bank, i)}" style="--h:${Number(s.hue) || 320}" aria-label="PAD ${i + 1}${s.hasAudio ? ': ' + esc(s.name) : ' kosong'}">
+      data-i="${i}" data-key="${keyOf(bank, i)}" style="--h:${hue};--s:${sat}%" aria-label="PAD ${i + 1}${s.hasAudio ? ': ' + esc(s.name) : ' kosong'}">
     <div class="top"><span class="num">${i + 1}</span><kbd title="Tombol keyboard">${KEYS[i].toUpperCase()}</kbd></div>
     ${s.hasAudio ? `<div class="name">${esc(s.name || 'Tanpa nama')}</div><div class="chips">${chips.join('')}${note}</div>`
                  : `<div class="plus">+</div><div class="empty-hint">Klik / seret file ke sini</div>${note ? `<div class="chips">${note}</div>` : ''}`}
@@ -1259,6 +1307,16 @@ function padHTML(bank, i) {
 function render() {
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.bank === state.bank));
   $('#grid').innerHTML = ROWS.flat().map(i => padHTML(state.bank, i)).join('');
+  // Whole bank empty: one clear prompt in the middle (not while mapping pads).
+  $('#emptyBank').hidden = !!wizard || state.pads[state.bank].some(s => s.hasAudio);
+  $('#emptyTitle').textContent = `Bank ${state.bank} masih kosong`;
+}
+// Fits the pad board into the window height, so all 4 rows show without scrolling, whatever sits above it
+// (banners, the help box). Called on resize and whenever something above the board changes size.
+function fitBoard() {
+  if (view !== 'main') return;
+  const top = $('#grid').getBoundingClientRect().top + window.scrollY;
+  $('#viewMain').style.setProperty('--board-fit', Math.floor(innerHeight - top - 17) + 'px');
 }
 function renderPanel() {
   $('#master').value = state.master;
@@ -1280,6 +1338,7 @@ function showView(v, focusSel = '') {
   gear.classList.toggle('back', view === 'settings');
   gear.title = view === 'settings' ? 'Balik ke halaman pad' : 'Setelan';
   if (view === 'settings' && IN_APP) kmSend({ t: 'updCheck' });   // refresh the update card (and ask GitHub, max every 10 min)
+  if (view === 'main') fitBoard();
   const el = focusSel && $(focusSel);
   if (el) {
     if (el.tagName === 'DETAILS') el.open = true;
@@ -1424,8 +1483,9 @@ function refreshEditor() {
   const { bank, i } = edit, s = state.pads[bank][i], buf = buffers.get(keyOf(bank, i));
   $('#edTitle').textContent = `PAD${i + 1} · Bank ${bank}`;
   if (document.activeElement !== $('#edName')) $('#edName').value = s.name;
-  $('#edFile').textContent = buf ? `Ada suara · ${buf.duration.toFixed(1)} detik` : 'Belum ada suara. Pilih file, atau seret file audio ke sini.';
+  $('#edFile').textContent = buf ? `· ${buf.duration.toFixed(1)} detik` : '· belum ada (pilih file, atau seret ke sini)';
   $('#edPlay').disabled = $('#edClear').disabled = !buf;
+  $('#edPick').classList.toggle('primary', !buf);
   document.querySelectorAll('#edMode button').forEach(b => b.classList.toggle('active', b.dataset.mode === s.mode));
   $('#edModeHint').textContent = MODE_HINT[s.mode];
   const fade = FADE_TAG[s.fade] !== undefined ? s.fade : 'none';
@@ -1435,8 +1495,10 @@ function refreshEditor() {
   $('#edVolVal').textContent = Math.round(s.vol * 100) + '%';
   document.querySelectorAll('#edHue button').forEach(b => b.classList.toggle('active', +b.dataset.hue === s.hue));
   const learning = learn?.type === 'pad' && learn.bank === bank && learn.i === i;
-  $('#edMidi').textContent = s.midi ? `Note ${s.midi.note}${s.midi.ch ? ' · ch ' + s.midi.ch : ''}` : 'Belum nyambung';
-  $('#edLearn').textContent = learning ? 'Tekan pad di controller…' : 'Pelajari dari pad';
+  // The note number is technical: only with "info teknis" on.
+  $('#edMidi').textContent = !s.midi ? 'Belum dipasang'
+    : state.tech ? `Note ${s.midi.note}${s.midi.ch ? ' · ch ' + s.midi.ch : ''}` : 'Udah dipasang';
+  $('#edLearn').textContent = learning ? 'Pencet pad di alat…' : s.midi ? 'Ganti' : 'Pasang';
   $('#edUnmap').disabled = !s.midi;
   renderTrim();
 }
@@ -1568,7 +1630,7 @@ async function listOutputs() {
     $('#outMain').innerHTML = '<option>Default Windows</option>';
     $('#outMon').innerHTML = '<option>Mati</option>';
     $('#outMain').disabled = $('#outMon').disabled = $('#devNames').disabled = true;
-    $('#outHint').textContent = 'Browser ini belum bisa milih output. Pakai Chrome/Edge versi terbaru.';
+    $('#outHint').textContent = 'Browser ini belum bisa milih output.';
     return;
   }
   const devs = (await navigator.mediaDevices.enumerateDevices())
@@ -1608,7 +1670,7 @@ $('#devNames').addEventListener('click', async () => {
     s.getTracks().forEach(t => t.stop());
     await listOutputs();
   } catch {
-    toast('Izinnya ditolak. Browser cuma mau nampilin nama speaker kalau izin mic dikasih (mic-nya gak dipake kok).');
+    toast('Izin mic ditolak, jadi nama speaker gak bisa ditampilin.');
   }
 });
 navigator.mediaDevices?.addEventListener?.('devicechange', listOutputs);
@@ -1682,6 +1744,7 @@ const typing = e => e.target.closest?.('input[type=text], select, textarea, dial
 document.addEventListener('keydown', e => {
   if (typing(e)) return;
   if (e.key === 'Escape') {
+    if (!$('#helpBox').hidden) setHelp(false);   // and still do the normal Esc job below (Esc = emergency stop)
     if (wizard) stopWizard();
     else if (km.state && (km.state.wiz >= 0 || km.state.learn >= 0 || km.state.btnLearn >= 0)) kmSend({ t: 'cancel' });
     else if (learn) { learn = null; render(); renderPanel(); }
@@ -1724,6 +1787,7 @@ $('#wizardBtn').addEventListener('click', () => wizard ? stopWizard() : startWiz
 $('#wizSkip').addEventListener('click', nextWizard);
 $('#wizCancel').addEventListener('click', stopWizard);
 $('#demoBtn').addEventListener('click', fillDemo);
+$('#emptyDemo').addEventListener('click', fillDemo);
 $('#exclusive').addEventListener('change', e => { state.exclusive = e.target.checked; save(); });
 $('#velocity').addEventListener('change', e => { state.velocity = e.target.checked; save(); });
 $('#master').addEventListener('input', e => setMaster(+e.target.value));
@@ -1925,13 +1989,12 @@ $('#restoreDlg').addEventListener('close', () => {
 // Browser gak boleh ngatur volume aplikasi lain, jadi kerjaan itu dipegang Soundboard.exe (bagian Knob Mixer).
 // Halaman ini cuma tampilan + remote-nya, lewat koneksi lokal ws://localhost:47811 (gak keluar dari PC).
 const KM_URL = 'ws://localhost:47811/';
-const IN_APP = !!window.__soundboardApp;   // diisi sama aplikasi Soundboard sebelum halaman ini jalan
 const KM_TOKEN_KEY = 'knobmixer-token';
 const KM_NAMES = ['RATE', 'SWING', 'TEMPO', 'LATCH', '', '', '', ''];
 const KM_FIXED = [
   ['', '— Gak dipakai —'],
   ['#master', 'Volume utama Windows'],
-  ['#soundboard', 'Volume soundboard (halaman ini)'],
+  ['#soundboard', 'Volume soundboard'],
   ['#system', 'Suara sistem Windows'],
 ];
 const KM_ACTIONS = [
@@ -1944,7 +2007,7 @@ const KM_ACTIONS = [
 ];
 let updWasAvail = null;   // kartu Update: tadinya ada versi baru atau enggak (buat ngabarin sekali pas baru muncul)
 const km = { ws: null, authed: false, pending: false, denied: false, state: null, retry: 0,
-             dragging: -1, lastVolSend: 0, renderLater: false, wasOn: false };
+             dragging: -1, lastVolSend: 0, renderLater: false, wasOn: false, everOn: false, showAllKnobs: false };
 
 const kmToken = () => { try { return localStorage.getItem(KM_TOKEN_KEY) || ''; } catch { return ''; } };
 function kmConnect() {
@@ -2039,13 +2102,15 @@ function kmOnMessage(m) {
     return;
   }
   if (m.t === 'sbVolume' && Number.isFinite(m.v)) setMaster(m.v, true);
-  if (m.t === 'sbStopAll') { stopAll(); toast('Tombol di alat: stop semua suara soundboard.'); }
+  if (m.t === 'sbStopAll') { stopAll(); toast('Stop semua (tombol di alat).'); }
 }
 
 // Kabarin pas Knob Mixer baru nyambung / putus. Tandanya sendiri ada di status kanan atas (renderStatus).
 function kmRenderPill(on) {
-  if (on && !km.wasOn) toast('✓ Knob Mixer nyambung. Pad & knob siap dipakai.');
-  else if (!on && km.wasOn) toast('Knob Mixer putus. Nanti nyambung lagi sendiri kalau Knob Mixer-nya jalan.');
+  // Inside the app the first connection is silent (the ✓ in the corner says it); only a reconnect is announced.
+  if (on && !km.wasOn && (!IN_APP || km.everOn)) toast('✓ Nyambung lagi. Pad & knob siap dipakai.');
+  else if (!on && km.wasOn) toast(IN_APP ? 'Sambungan putus. Nyambung lagi sendiri bentar lagi.' : 'Aplikasi Soundboard putus. Nanti nyambung lagi sendiri.');
+  if (on) km.everOn = true;
   km.wasOn = on;
   renderStatus();
 }
@@ -2061,7 +2126,8 @@ function kmTargetLabel(k, st) {
 function kmRenderLive() {
   const box = $('#kmLive'), st = km.state;
   if (!(km.authed && st)) {
-    box.innerHTML = `<p class="muted small">${km.pending ? 'Klik "Yes" di jendela Knob Mixer dulu.' : km.denied ? 'Knob Mixer nolak soundboard ini.' : 'Knob Mixer belum jalan.'}
+    box.innerHTML = `<p class="muted small">${km.pending ? 'Klik "Yes" di dialog yang muncul dulu.' : km.denied ? 'Sambungan ditolak.'
+      : IN_APP ? 'Belum nyambung.' : 'Aplikasi Soundboard belum jalan.'}
       <button class="link" data-goto="#kmCard">Lihat Setelan</button></p>`;
     return;
   }
@@ -2090,27 +2156,31 @@ function renderUpdate() {
   const u = km.authed && km.state && km.state.upd;
   const btn = $('#updBtn'), info = $('#updInfo'), note = $('#updNote');
   if (!u) { info.textContent = 'Nunggu sambungan ke aplikasi…'; btn.disabled = true; return; }
+  $('#kmAuto').checked = !!km.state.autostart;
   const ver = u.ver ? 'Versi ' + u.ver + '. ' : '';
   let avail;
   if (u.gh) {
     avail = !!(u.avail || u.ghAvail);
-    if (u.avail) info.textContent = ver + '✨ Ada perubahan kode di folder lu yang belum kepasang.';
-    else if (u.ghAvail) info.textContent = ver + '✨ Versi baru ' + u.ghLatest + ' udah ada di GitHub.';
+    if (u.avail) info.textContent = ver + '✨ Ada perubahan kode yang belum kepasang.';
+    else if (u.ghAvail) info.textContent = ver + '✨ Versi ' + u.ghLatest + ' udah ada.';
     else if (u.ghChecking) info.textContent = ver + 'Ngecek GitHub…';
     else if (u.ghLatest) info.textContent = ver + '✓ Udah versi terbaru.';
-    else if (u.ghErr) info.textContent = ver + 'Gak bisa ngecek GitHub (internet mati?). Nanti dicoba lagi.';
-    else info.textContent = ver + 'Bentar lagi ngecek versi terbaru di GitHub.';
+    else if (u.ghErr) info.textContent = ver + 'Gak bisa ngecek GitHub, nanti dicoba lagi.';
+    else info.textContent = ver + 'Bentar lagi ngecek versi terbaru.';
     btn.textContent = u.avail ? '🔄 Update aplikasi' : '🔄 Update dari GitHub';
-    note.textContent = 'Download versi terbaru dari GitHub terus dipasang. Soundboard ketutup bentar terus kebuka lagi sendiri. Suara & setelan lu gak ilang.';
   } else {
     avail = !!(u.ok && u.avail);
-    if (!u.ok) info.textContent = 'Tombol ini aktif setelah aplikasinya dipasang sekali lewat pasang.cmd.';
-    else if (u.avail) info.textContent = ver + '✨ Ada versi baru (kodenya diubah ' + u.when + ').';
+    if (!u.ok) info.textContent = 'Aktif setelah dipasang sekali lewat pasang.cmd.';
+    else if (u.avail) info.textContent = ver + '✨ Ada versi baru (' + u.when + ').';
     else info.textContent = ver + '✓ Udah versi terbaru.';
     btn.textContent = '🔄 Update aplikasi';
-    note.textContent = 'Masang versi terbaru dari folder project. Soundboard ketutup bentar terus kebuka lagi sendiri. Suara & setelan lu gak ilang.';
   }
+  note.textContent = km.state.autostartError ? 'Nyala otomatis gagal diubah: ' + km.state.autostartError
+                   : 'Aplikasinya restart sebentar. Suara & setelan aman.';
+  note.classList.toggle('km-hint', !!km.state.autostartError);
+  note.classList.toggle('err', !!km.state.autostartError);
   btn.disabled = !avail;
+  btn.classList.toggle('primary', avail);
   if (avail && updWasAvail === false) toast('✨ Ada versi baru Soundboard. Buka ⚙ Setelan → Update aplikasi.');
   updWasAvail = avail;
 }
@@ -2127,18 +2197,18 @@ function kmRender() {
   renderUpdate();
   const dot = $('#kmDot'), txt = $('#kmStatusText');
   dot.className = 'dot' + (km.denied ? ' err' : on ? ' on' : '');
-  txt.textContent = km.denied ? 'Ditolak' : on ? 'Knob Mixer nyambung' : km.pending ? 'Nunggu izin…'
-                  : km.ws ? 'Nyambungin…' : 'Knob Mixer belum jalan';
+  txt.textContent = km.denied ? 'Ditolak' : on ? 'Nyambung' : km.pending ? 'Nunggu izin…'
+                  : km.ws ? 'Nyambungin…' : 'Belum nyambung';
   const off = $('#kmOffline');
   off.hidden = on;
   if (!on) {
     off.innerHTML = km.denied
-      ? 'Sambungan ditolak di Knob Mixer. <button id="kmRetryBtn">Sambung lagi</button>'
+      ? 'Sambungan ditolak. <button id="kmRetryBtn">Sambung lagi</button>'
       : km.pending
-        ? 'Knob Mixer lagi nanya izin. Klik <b>Yes</b> di kotak dialog Knob Mixer (cukup sekali).'
+        ? 'Klik <b>Yes</b> di dialog yang muncul (cukup sekali).'
         : IN_APP
-          ? 'Lagi nyambungin ke aplikasinya… Kalau kelamaan, klik kanan ikon Soundboard di tray → <b>Keluar</b>, terus buka lagi.'
-          : 'Buka aplikasi <b>Soundboard</b> (shortcut di desktop / Start menu). Halaman ini bakal nyambung sendiri, terus knob bisa diatur dari sini.';
+          ? 'Nyambungin… Kalau lama, keluar lewat ikon tray terus buka lagi.'
+          : 'Buka aplikasi <b>Soundboard</b>, nanti halaman ini nyambung sendiri.';
   }
   $('#kmBody').hidden = !on;
   if (!on) { kmRenderLive(); return; }
@@ -2154,7 +2224,13 @@ function kmRender() {
   const known = new Set(KM_FIXED.map(f => f[0]).concat(apps.map(a => a.key)));
   const baseOpts = KM_FIXED.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')
                  + apps.map(a => `<option value="${esc(a.key)}">${esc(a.label)}</option>`).join('');
+  // Knobs that are neither mapped nor given a target are folded away behind one link (less noise).
+  // During "Mapping knob 1–8" all 8 rows show, so you can see which one is next.
+  const idle = (k, n) => k.cc < 0 && !k.target && st.wiz !== n && st.learn !== n;
+  const showAll = km.showAllKnobs || st.wiz >= 0;
+  const idleCount = st.knobs.filter(idle).length;
   $('#kmList').innerHTML = st.knobs.map((k, n) => {
+    if (!showAll && idle(k, n)) return '';
     const opts = baseOpts + (k.target && !known.has(k.target)
       ? `<option value="${esc(k.target)}">${esc(k.label || k.target)} (lagi gak jalan)</option>` : '');
     const active = st.wiz === n || st.learn === n;
@@ -2163,7 +2239,7 @@ function kmRender() {
     const tech = `<div class="km-tech tech-only">${KM_NAMES[n] ? KM_NAMES[n] + ' · ' : ''}${mapped
       ? `CC ${esc(k.cc)} · ch ${esc(k.ch)} · <button type="button" data-km-mode="${n}" title="abs = knob biasa (ada mentoknya), rel = knob yang muter terus. Klik buat ganti kalau volumenya loncat-loncat.">${k.rel ? 'rel' : 'abs'}</button>`
       : 'belum dipasang'}</div>`;
-    const vol = !mapped ? '<span class="km-none">Belum dipasang ke knob di alat</span>'
+    const vol = !mapped ? '<span class="km-none">Belum dipasang ke alat</span>'
       : !k.target ? '<span class="km-none">Pilih mau ngatur apa</span>'
       : `<input type="range" min="0" max="1" step="0.01" data-km-vol="${n}" aria-label="Volume knob ${n + 1}"><span class="km-pct"></span>`;
     return `<div class="km-row km-vrow${active ? ' active' : ''}" data-n="${n}">
@@ -2172,8 +2248,10 @@ function kmRender() {
       ${vol}
       <button data-km-learn="${n}" title="Klik, terus puter knob di alat yang mau dipasang ke baris ini">${st.learn === n ? 'Batal' : mapped ? 'Ganti' : 'Pasang'}</button>
     </div>`;
-  }).join('');
-  st.knobs.forEach((k, n) => { $(`#kmList select[data-km-target="${n}"]`).value = k.target || ''; });
+  }).join('') + (idleCount && st.wiz < 0
+    ? `<button type="button" class="link km-more" data-km-more>${km.showAllKnobs ? 'Sembunyiin knob yang belum dipakai' : `+ ${idleCount} knob lagi (belum dipakai)`}</button>`
+    : '');
+  st.knobs.forEach((k, n) => { const sel = $(`#kmList select[data-km-target="${n}"]`); if (sel) sel.value = k.target || ''; });
   // Tombol di alat (●, ‖, ▶, ∨, ∧): pilih fungsinya.
   const actOpts = KM_ACTIONS.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('');
   $('#kmBtnList').innerHTML = (st.buttons || []).map((b, i) => `
@@ -2189,27 +2267,23 @@ function kmRender() {
 function kmRenderTop() {
   const st = km.state, hint = $('#kmHint');
   $('#kmWizard').textContent = st.wiz >= 0 ? 'Batal mapping' : 'Mapping knob 1–8';
-  $('#kmAuto').checked = !!st.autostart;
   hint.className = 'km-hint';
   if (st.wiz >= 0) {
     hint.classList.add('act');
-    hint.textContent = `Puter KNOB ${st.wiz + 1} di alat (${st.wiz + 1}/8). Diputer dikit aja udah cukup. Esc = batal.`;
+    hint.textContent = `Puter KNOB ${st.wiz + 1} di alat (${st.wiz + 1}/8). Esc = batal.`;
   } else if (st.learn >= 0) {
     hint.classList.add('act');
     hint.textContent = `Puter knob yang mau dipasang ke baris ${st.learn + 1}…  Esc = batal.`;
   } else if (st.btnLearn >= 0 && st.buttons && st.buttons[st.btnLearn]) {
     hint.classList.add('act');
     hint.textContent = `Pencet tombol di alat yang mau dipasang ke ${st.buttons[st.btnLearn].name}…  Esc = batal.`;
-  } else if (st.autostartError) {
-    hint.classList.add('err');
-    hint.textContent = 'Nyala otomatis gagal diubah: ' + st.autostartError;
   } else if (st.saveError) {
     hint.classList.add('err');
     hint.textContent = 'Setelan knob GAGAL disimpen: ' + st.saveError;
   } else if (!st.midiOk) {
     hint.classList.add('err');
-    hint.textContent = 'Knob Mixer belum nemu controller. Colok alatnya terus klik "Cari ulang".';
-  } else hint.textContent = 'Pilih tiap knob mau ngatur volume apa. Aplikasi baru muncul di daftar setelah pernah bunyi.';
+    hint.textContent = 'Alatnya belum ketemu. Colok terus klik "Cari ulang".';
+  } else hint.textContent = 'Aplikasi muncul di daftar setelah pernah bunyi.';
   $('#kmLast').textContent = (st.wiz >= 0 || st.learn >= 0 || st.btnLearn >= 0) && st.last ? st.last : '';
 }
 // Volume tiap knob ditampilin di dua tempat (Setelan & Main): dua-duanya ikut diperbarui.
@@ -2262,6 +2336,7 @@ $('#kmList').addEventListener('input', kmVolInput);
 $('#kmLive').addEventListener('change', kmVolChange);
 $('#kmLive').addEventListener('input', kmVolInput);
 $('#kmList').addEventListener('click', e => {
+  if (e.target.closest('[data-km-more]')) { km.showAllKnobs = !km.showAllKnobs; kmRender(); return; }
   const mode = e.target.closest('[data-km-mode]');
   if (mode) { kmSend({ t: 'mode', n: +mode.dataset.kmMode }); return; }
   const lrn = e.target.closest('[data-km-learn]');
@@ -2290,13 +2365,14 @@ $('#settingsBtn').addEventListener('click', () => showView(view === 'settings' ?
 $('#statusPill').addEventListener('click', () => {
   const t = $('#statusPill').dataset.target;
   if (t) showView('settings', t);
-  else toast(status.midiText + (km.authed && km.state ? ' · Knob Mixer nyambung' : ''));
+  else toast(status.midiText);
 });
-$('#helpBtn').addEventListener('click', () => {
-  const box = $('#helpBox');
-  box.hidden = !box.hidden;
-  $('#helpBtn').setAttribute('aria-expanded', String(!box.hidden));
-});
+const setHelp = open => { $('#helpBox').hidden = !open; $('#helpBtn').setAttribute('aria-expanded', String(open)); };
+$('#helpBtn').addEventListener('click', () => setHelp($('#helpBox').hidden));
+// The help panel floats over the pads: any click outside it closes it.
+document.addEventListener('pointerdown', e => {
+  if (!$('#helpBox').hidden && !e.target.closest('#helpBox, #helpBtn')) setHelp(false);
+}, true);
 $('#techMode').addEventListener('change', e => { state.tech = e.target.checked; save(); renderPanel(); });
 document.addEventListener('click', e => {
   const g = e.target.closest('[data-goto]');
@@ -2318,6 +2394,13 @@ renderWizard();
 updateAudioBanner();
 wakeTick();
 kmRender();
+// Keep the pad board fitted when the window or anything above the board changes size.
+window.addEventListener('resize', fitBoard);
+try {
+  const ro = new ResizeObserver(() => fitBoard());
+  ['header', '.board-top', '#dupBanner', '#movedBanner', '#audioBanner', '#wizardBanner']
+    .forEach(sel => { const el = $(sel); if (el) ro.observe(el); });
+} catch { fitBoard(); }
 // Cuma satu tab yang boleh aktif. Dua tab soundboard bikin tiap pencetan bunyi dobel & setelannya saling timpa.
 function startAll() {
   if (started) return;
@@ -2328,10 +2411,10 @@ function startAll() {
   enqueue(restoreAudio);
   ensurePersistentStorage();
   if (state.midiSource === 'chrome') initMIDI();
-  else setMidi('', 'Nyambungin ke Knob Mixer…');
+  else setMidi('', 'Nyambungin…');
   listOutputs().catch(() => {});
   kmConnect();
-  if (document.wasDiscarded) toast('Tab ini tadi sempet ditidurin Chrome (Memory Saver), jadi pad sempet gak bunyi. Sekarang udah jalan lagi.');
+  if (document.wasDiscarded) toast('Tab ini sempet ditidurin Chrome. Sekarang udah jalan lagi.');
 }
 // Minta penyimpanan permanen: suara & setelan gak boleh dibuang otomatis sama browser/aplikasi,
 // walaupun disk lagi penuh banget. Statusnya ditampilin di Setelan → Backup.
@@ -2341,8 +2424,8 @@ async function ensurePersistentStorage() {
     if (!navigator.storage || !navigator.storage.persist) { el.textContent = ''; return; }
     let ok = await navigator.storage.persisted();
     if (!ok) ok = await navigator.storage.persist();
-    el.textContent = ok ? '🔒 Penyimpanan permanen: suara & setelan gak bakal dibuang otomatis.'
-                        : 'Penyimpanan biasa: kalau disk penuh banget, data bisa kebuang. Rajin-rajin bikin backup ya.';
+    el.textContent = ok ? '🔒 Disimpen permanen, gak bakal kebuang otomatis.'
+                        : 'Bisa kebuang kalau disk penuh banget, rajin-rajin backup ya.';
   } catch { el.textContent = ''; }
 }
 function reloadState() {
