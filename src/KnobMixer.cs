@@ -1512,9 +1512,6 @@ namespace KnobMixer
         // Jalur yang "megang" tiap CC. Kiriman yang sama dari jalur lain (misal Bluetooth yang telat) diabaikan.
         readonly Dictionary<string, KeyValuePair<MidiInput, long>> ccOwner = new Dictionary<string, KeyValuePair<MidiInput, long>>();
         [DllImport("user32.dll")] static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
-        int lastPacked = -1;
-        MidiInput lastDev;
-        long lastTs;
         string lastSig = null;
         float scale = 1f;
         Bridge bridge;
@@ -1868,8 +1865,6 @@ namespace KnobMixer
             if (text != null) midiText = text;
             // Jalur berubah: lupain siapa "pemegang" tiap CC, biar jalur baru langsung kebaca.
             ccOwner.Clear();
-            lastDev = null;
-            lastPacked = -1;
             foreach (var b in buttons) b.Down = false;
             midiStuckShown = false;
             if (listChanged && midiRetry != null && !midiRetry.Enabled) midiRetry.Start();
@@ -2500,15 +2495,16 @@ namespace KnobMixer
             // Pad (note on/off) dioper ke soundboard apa adanya, dari tiap jalur, sebelum saringan dobel di bawah:
             // soundboard punya saringan sendiri per jalur (pencet & lepas harus dari jalur yang sama).
             if ((st & 0xE0) == 0x80) ForwardNote(dev, st, d1, d2);
-            // Pesan yang sama persis dari port lain dalam 30 ms = duplikat (misal port virtual Bome). Buang.
-            if (packed == lastPacked && dev != lastDev && ts - lastTs < Stopwatch.Frequency * 30 / 1000) return;
-            lastPacked = packed; lastDev = dev; lastTs = ts;
             if ((st & 0xF0) != 0xB0) return;           // cuma knob (CC) yang dipakai di sini
             int ch = (st & 0x0F) + 1;
             string key = ch + ":" + d1;
             // Alat yang nyambung lewat USB + Bluetooth ngirim sinyal yang sama lewat beberapa jalur, dan yang lewat
             // Bluetooth bisa telat ratusan milidetik. Tiap CC dipegang satu jalur, yang lain diabaikan selama 1,5 detik.
             // Tanpa ini, satu pencetan Play/Pause bisa kebaca dua kali (jadi gak ngapa-ngapain).
+            // This is the only duplicate filter for CCs, and it must stay that way. The SMC-PAD sends every knob
+            // message on two USB ports (SMC-PAD + MIDIIN2) 0.2 ms apart, from two driver threads, so either copy can
+            // arrive first. An extra "same message from another port" filter used to drop the owner's copy whenever
+            // the other port's copy came first: both copies were lost and the volume jumped by 2-4 steps.
             KeyValuePair<MidiInput, long> own;
             if (ccOwner.TryGetValue(key, out own) && own.Key != dev && ts - own.Value < Stopwatch.Frequency * 3 / 2) return;
             ccOwner[key] = new KeyValuePair<MidiInput, long>(dev, ts);
