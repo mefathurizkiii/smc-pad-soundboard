@@ -6,7 +6,7 @@
 //   Detail perintahnya ada di build.ps1. Hasilnya build\Soundboard.exe, butuh file di lib\ + soundboard.html di sebelahnya.
 //   (Windows.winmd cuma dibutuhin pas compile, buat MIDI Bluetooth. Pas jalan, API-nya udah ada di Windows 10/11.)
 // Cek tanpa buka jendela (nulis laporan ke file, gak ngubah volume):
-//   KnobMixer.exe --selftest laporan.txt
+//   Soundboard.exe --selftest laporan.txt
 
 using System;
 using System.Collections.Generic;
@@ -480,7 +480,7 @@ namespace KnobMixer
         }
     }
 
-    // Setelan disimpen di config.txt sebelah KnobMixer.exe (ikut pindah kalau exe-nya dipindah).
+    // Setelan disimpen di config.txt sebelah Soundboard.exe (ikut pindah kalau exe-nya dipindah).
     // Kalau folder itu gak bisa ditulis, cadangannya di %APPDATA%\KnobMixer\config.txt.
     static class Store
     {
@@ -949,7 +949,7 @@ namespace KnobMixer
             catch (Exception ex) { return ex.Message; }
         }
 
-        // Kalau KnobMixer.exe yang terdaftar udah gak ada (exe-nya dipindah), alamatnya diganti ke exe ini.
+        // Kalau Soundboard.exe yang terdaftar udah gak ada (exe-nya dipindah), alamatnya diganti ke exe ini.
         // Kalau masih ada, dibiarin: buka salinan lain gak boleh diam-diam mindahin nyala otomatis.
         public static void Heal()
         {
@@ -1326,6 +1326,11 @@ namespace KnobMixer
             return origin == null || origin == "null" || origin.StartsWith("file://", StringComparison.OrdinalIgnoreCase);
         }
 
+        static bool KnownToken(string token)
+        {
+            return !string.IsNullOrEmpty(token) && !string.IsNullOrEmpty(Store.Token) && token == Store.Token;
+        }
+
         async void AcceptLoop(HttpListener l)
         {
             while (true)
@@ -1344,7 +1349,11 @@ namespace KnobMixer
                 }
                 try
                 {
-                    bool tooMany = Clients.Count(x => !x.Authed) >= 8;   // sambungan yang belum diizinin dibatasi
+                    // Connections that haven't been allowed yet are capped. A page that already has the key (the soundboard
+                    // inside the app, or a paired Chrome tab) sends it in the address and always gets in: pages that never
+                    // say hello may fill the waiting slots, but must not be able to lock the real soundboard out.
+                    bool known = KnownToken(ctx.Request.QueryString["token"]);
+                    bool tooMany = !known && Clients.Count(x => !x.Authed) >= 8;
                     if (ctx.Request.IsWebSocketRequest && OriginOk(ctx.Request.Headers["Origin"]) && !tooMany) Serve(ctx);
                     else { ctx.Response.StatusCode = 403; ctx.Response.Close(); }
                 }
@@ -1492,6 +1501,7 @@ namespace KnobMixer
         Osd osd;
         System.Windows.Forms.Timer refreshTimer, uiTimer;
         bool building, reallyExit, balloonShown;
+        bool closeClicked;                  // the user is closing the window (X / Alt+F4): hide it, don't exit
         int wizIndex = -1, learnIndex = -1;
         // Tombol bawah SMC-PAD (hasil rekaman): ● CC29, ‖ CC28, ▶ CC27, ∨ CC26, ∧ CC25, semua channel 1.
         static readonly string[] BtnNames = { "●", "‖", "▶", "∨", "∧" };
@@ -1714,6 +1724,18 @@ namespace KnobMixer
         // Windows ngabarin pas ada alat dicolok/dicabut atau PC bangun dari sleep: buka ulang MIDI sebentar lagi.
         protected override void WndProc(ref Message m)
         {
+            // X button / Alt+F4 / taskbar "Close window" arrive as WM_SYSCOMMAND + SC_CLOSE, which sends WM_CLOSE
+            // synchronously. Remember that while it runs: OnFormClosing only hides the window for this, never for a
+            // plain WM_CLOSE from outside (build.ps1 closing the app for an update). CloseReason can't tell them
+            // apart: after one X click, WinForms keeps reporting UserClosing for every later WM_CLOSE too.
+            const int WM_SYSCOMMAND = 0x0112, SC_CLOSE = 0xF060;
+            if (m.Msg == WM_SYSCOMMAND && (m.WParam.ToInt64() & 0xFFF0) == SC_CLOSE)
+            {
+                closeClicked = true;
+                try { base.WndProc(ref m); }
+                finally { closeClicked = false; }
+                return;
+            }
             base.WndProc(ref m);
             const int WM_DEVICECHANGE = 0x0219, WM_POWERBROADCAST = 0x0218;
             long wp = m.WParam.ToInt64();
@@ -2739,7 +2761,7 @@ namespace KnobMixer
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            if (!reallyExit && e.CloseReason == CloseReason.UserClosing)
+            if (!reallyExit && closeClicked)
             {
                 e.Cancel = true;
                 Hide();

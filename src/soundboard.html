@@ -594,7 +594,7 @@ async function applySink(out, sinkId, { quiet = false, force = false } = {}) {
     out.sinkFailed = false;
   } catch (e) {
     out.sinkFailed = true;
-    if (!quiet) toast('Gagal pindah output (' + e.name + '). Klik "Tampilkan nama device" terus pilih lagi.');
+    if (!quiet) toast('Gagal pindah output (' + e.name + '). Cek speaker / headset-nya nyambung, terus pilih lagi di Setelan → Output suara.');
   }
 }
 const outs = () => [main, monitor].filter(Boolean);
@@ -1424,7 +1424,7 @@ function refreshEditor() {
   const { bank, i } = edit, s = state.pads[bank][i], buf = buffers.get(keyOf(bank, i));
   $('#edTitle').textContent = `PAD${i + 1} · Bank ${bank}`;
   if (document.activeElement !== $('#edName')) $('#edName').value = s.name;
-  $('#edFile').textContent = buf ? `Ada suara · ${buf.duration.toFixed(1)} detik` : 'Belum ada suara. Pilih file, atau tutup ini terus seret file ke pad-nya.';
+  $('#edFile').textContent = buf ? `Ada suara · ${buf.duration.toFixed(1)} detik` : 'Belum ada suara. Pilih file, atau seret file audio ke sini.';
   $('#edPlay').disabled = $('#edClear').disabled = !buf;
   document.querySelectorAll('#edMode button').forEach(b => b.classList.toggle('active', b.dataset.mode === s.mode));
   $('#edModeHint').textContent = MODE_HINT[s.mode];
@@ -1450,13 +1450,17 @@ dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
 $('#edName').addEventListener('input', e => { edSlot().name = e.target.value; saveSoon(); render(); });
 $('#edPick').addEventListener('click', () => $('#filePick').click());
 // Ganti / hapus suara dari editor ikut antre bareng pemuatan lain (biar gak rebutan sama suara yang lagi dimuat).
-$('#filePick').addEventListener('change', async e => {
-  const f = e.target.files[0];
-  e.target.value = '';
+// Replaces the sound of the pad being edited: from "Pilih file…" or a file dropped on the open editor.
+async function loadIntoEditor(f) {
   if (!f || !edit || !active) return;
   const { bank, i } = edit;
   await enqueue(() => loadAudio(bank, i, f));
   if (edit) refreshEditor();
+}
+$('#filePick').addEventListener('change', e => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  loadIntoEditor(f);
 });
 $('#edPlay').addEventListener('click', () => play(edit.bank, edit.i));
 $('#edClear').addEventListener('click', async () => {
@@ -1661,7 +1665,16 @@ grid.addEventListener('drop', e => {
 window.addEventListener('dragover', e => e.preventDefault());
 window.addEventListener('drop', e => {
   e.preventDefault();
-  if (!(e.target instanceof Element && e.target.closest('#grid'))) addFiles(e.dataTransfer.files, state.bank);
+  if (e.target instanceof Element && e.target.closest('#grid')) return;   // the grid's own drop handler took it
+  // Pad editor open: the pads behind it can't be drop targets, so the file is meant for the pad being edited.
+  if (edit && dlg.open) {
+    const files = [...(e.dataTransfer.files || [])], audio = files.filter(isAudio);
+    if (!audio.length) { if (files.length) toast('Itu bukan file audio.'); return; }
+    if (audio.length > 1) toast(`Satu pad cuma 1 suara, jadi yang dipakai "${audio[0].name}".`);
+    loadIntoEditor(audio[0]);
+    return;
+  }
+  addFiles(e.dataTransfer.files, state.bank);
 });
 
 // keyboard
@@ -1909,7 +1922,7 @@ $('#restoreDlg').addEventListener('close', () => {
 });
 
 // ---------- kotak Knob: nyambung ke Knob Mixer (program Windows yang ngatur volume aplikasi) ----------
-// Browser gak boleh ngatur volume aplikasi lain, jadi kerjaan itu dipegang KnobMixer.exe.
+// Browser gak boleh ngatur volume aplikasi lain, jadi kerjaan itu dipegang Soundboard.exe (bagian Knob Mixer).
 // Halaman ini cuma tampilan + remote-nya, lewat koneksi lokal ws://localhost:47811 (gak keluar dari PC).
 const KM_URL = 'ws://localhost:47811/';
 const IN_APP = !!window.__soundboardApp;   // diisi sama aplikasi Soundboard sebelum halaman ini jalan
@@ -1938,7 +1951,9 @@ function kmConnect() {
   clearTimeout(km.retry);
   if (km.denied || km.ws) return;
   let ws;
-  try { ws = new WebSocket(KM_URL); } catch { kmRetry(); return; }
+  // The key goes in the address too: the app then lets this page in even when strangers fill its waiting slots.
+  const tok = kmToken();
+  try { ws = new WebSocket(KM_URL + (tok ? '?token=' + encodeURIComponent(tok) : '')); } catch { kmRetry(); return; }
   km.ws = ws;
   km.lastMsg = performance.now();
   // app: true = halaman ini jalan di dalam aplikasi Soundboard (bukan tab Chrome).
@@ -2121,7 +2136,9 @@ function kmRender() {
       ? 'Sambungan ditolak di Knob Mixer. <button id="kmRetryBtn">Sambung lagi</button>'
       : km.pending
         ? 'Knob Mixer lagi nanya izin. Klik <b>Yes</b> di kotak dialog Knob Mixer (cukup sekali).'
-        : 'Buka <b>KnobMixer.exe</b> (klik dua kali). Halaman ini bakal nyambung sendiri, terus knob bisa diatur dari sini.';
+        : IN_APP
+          ? 'Lagi nyambungin ke aplikasinya… Kalau kelamaan, klik kanan ikon Soundboard di tray → <b>Keluar</b>, terus buka lagi.'
+          : 'Buka aplikasi <b>Soundboard</b> (shortcut di desktop / Start menu). Halaman ini bakal nyambung sendiri, terus knob bisa diatur dari sini.';
   }
   $('#kmBody').hidden = !on;
   if (!on) { kmRenderLive(); return; }
