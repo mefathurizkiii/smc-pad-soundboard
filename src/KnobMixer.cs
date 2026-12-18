@@ -811,7 +811,9 @@ namespace KnobMixer
         // ---------- updates from GitHub (for people who installed from the repo's ZIP) ----------
         // A source folder that is a git checkout (has .git) is a dev folder: it updates from that folder as above
         // and never checks GitHub. Any other install checks the VERSION file on GitHub and can download + install.
-        public const string GitHubRepo = "officialfathurrizkias/smc-pad-soundboard";
+        // The repo moved from officialfathurrizkias/ to mefathurizkiii/ (Dec 2026). GitHub still redirects the old
+        // address, but that redirect can disappear, so the app uses the new one.
+        public const string GitHubRepo = "mefathurizkiii/smc-pad-soundboard";
         const string VersionUrl = "https://raw.githubusercontent.com/" + GitHubRepo + "/main/VERSION";
         const string ZipUrl = "https://github.com/" + GitHubRepo + "/archive/refs/heads/main.zip";
 
