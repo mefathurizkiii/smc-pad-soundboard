@@ -2834,32 +2834,49 @@ namespace KnobMixer
         void MakeWebView()
         {
             web = new Microsoft.Web.WebView2.WinForms.WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Dark };
-            // The control tells the browser "hidden" whenever the window hides: put "visible" back right after.
-            web.VisibleChanged += delegate { if (IsHandleCreated) BeginInvoke(new Action(KeepPageAwake)); };
             Controls.Add(web);
+        }
+
+        // The WebView2 control only hears when the window is shown, not when it's hidden (tested): the window
+        // tells the page itself, both ways, once the control is done with its own update.
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            try { if (IsHandleCreated && !IsDisposed) BeginInvoke(new Action(KeepPageAwake)); } catch { }   // closing down
         }
 
         // Long pads play from their file through <audio> elements, and the browser neither loads nor plays media in a
         // page that is hidden and has never played any. The window sits in the tray from login, so long pads stayed
-        // silent until it was opened once (tested). So the page stays "visible" to the browser even while the window
-        // is hidden; it's told the real state (window.__sbHidden) and skips drawing while nobody can see it.
+        // silent until it was opened once (tested). So a freshly loaded page counts as "visible" to the browser until
+        // it reports it has played a silent clip ("sb:media-ready", mediaReady); after that it follows the window
+        // like any page (forcing "visible" all the time kept the hidden page drawn, at ~140 MB of GPU memory).
+        // The page is also told the real state (window.__sbHidden) and skips drawing while nobody can see it.
         static readonly System.Reflection.FieldInfo ControllerField = typeof(Microsoft.Web.WebView2.WinForms.WebView2)
             .GetField("_coreWebView2Controller", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
         static bool controllerMissingLogged;
         FormWindowState lastWindowState;
+        bool mediaReady;                // the page has played media once (see above)
 
         void KeepPageAwake()
         {
             try
             {
                 if (web == null || web.IsDisposed || web.CoreWebView2 == null) return;
+                bool hidden = !Visible || WindowState == FormWindowState.Minimized;
                 var c = ControllerField == null ? null : ControllerField.GetValue(web) as Microsoft.Web.WebView2.Core.CoreWebView2Controller;
                 if (c == null)
                 {
                     if (!controllerMissingLogged) { controllerMissingLogged = true; Program.LogError(new Exception("WebView2 controller not found: long pads may stay silent while the window is hidden")); }
                 }
-                else if (!c.IsVisible) c.IsVisible = true;
-                bool hidden = !Visible || WindowState == FormWindowState.Minimized;
+                else
+                {
+                    bool want = !mediaReady || !hidden;
+                    if (c.IsVisible != want) c.IsVisible = want;
+                    // While it's "visible" only for the silent clip (window hidden), it's 1x1 px: drawing the whole page
+                    // for nobody set up ~120 MB of GPU memory (measured: 90 MB like this, 190 MB at full size).
+                    var b = !mediaReady && hidden ? new Rectangle(0, 0, 1, 1) : web.ClientRectangle;
+                    if (c.Bounds != b) c.Bounds = b;
+                }
                 web.CoreWebView2.ExecuteScriptAsync("window.__sbHidden=" + (hidden ? "true" : "false") + ";dispatchEvent(new Event('sbvisibility'))");
             }
             catch (Exception ex) { Program.LogError(ex); }
@@ -2906,7 +2923,17 @@ namespace KnobMixer
                 cw.Settings.AreDevToolsEnabled = devTools;
                 cw.Settings.IsStatusBarEnabled = false;
                 cw.Settings.IsZoomControlEnabled = false;
+                mediaReady = false;
                 KeepPageAwake();   // the window may never be shown (started at login): see KeepPageAwake
+                cw.WebMessageReceived += (s, e) =>
+                {
+                    if (my != gen) return;
+                    string m = null;
+                    try { m = e.TryGetWebMessageAsString(); } catch { }
+                    if (m == "sb:media-ready") { mediaReady = true; KeepPageAwake(); }
+                };
+                // A new page (reload, crash recovery) has played nothing yet: "visible" again until it has.
+                cw.NavigationStarting += (s, e) => { if (my != gen) return; mediaReady = false; KeepPageAwake(); };
                 // Izin yang dipakai halaman soundboard (nama speaker = izin mic, download backup, MIDI langsung,
                 // penyimpanan permanen = suara & setelan gak boleh dibuang otomatis walau disk penuh).
                 cw.PermissionRequested += (s, e) =>

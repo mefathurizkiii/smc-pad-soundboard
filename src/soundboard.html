@@ -669,6 +669,10 @@ const STREAM_SEC = 30;
 const streams = new Map();   // 'A0' -> { blob, url, dur, idle: Map(AudioContext -> player), peaks }
 const durOf = k => buffers.get(k)?.duration ?? streams.get(k)?.dur ?? 0;
 const hasSound = k => buffers.has(k) || streams.has(k);
+// A sound is only streamed if the player knows its real length. For a VBR MP3 without a length header it can
+// only guess (tested: a 40 s file read as 13.7 s, cut off at 15 s, trims landing in the wrong place), and such
+// files are decoded like short sounds instead. `real` is the decoded length, saved with the pad as slot.len.
+const lengthsMatch = (guess, real) => Number.isFinite(guess) && Math.abs(guess - real) <= Math.max(1, real * 0.02);
 function addStream(k, blob, dur, peaks = null) {
   dropStream(k);
   streams.set(k, { blob, url: URL.createObjectURL(blob), dur, idle: new Map(), peaks });
@@ -739,13 +743,19 @@ function streamNode(r, ctx, g, { ts, te, loop, gain, fadeOutSec, onEnd }) {
       if (!el.loop) p.timer = setTimeout(() => { if (!done && !p.stopping) el.currentTime = ts; }, left * 1000);
       return;
     }
-    const t = ctx.currentTime, end = t + left;
-    try {
-      // Fade out at the end of the part (setting), or a quick 10 ms one where a trim cuts it off mid-sound.
-      const f = fadeOutSec > 0 ? fadeOutSec : toEnd ? 0 : 0.01;
-      if (f) { g.gain.setValueAtTime(gain, Math.max(t, end - f)); g.gain.linearRampToValueAtTime(0, end); }
-    } catch {}
-    p.timer = setTimeout(p.finish, left * 1000 + (toEnd ? 1500 : 30));   // the end of the file also fires 'ended'
+    if (!p.endPlanned) {   // once: a later re-plan must not lift the volume back up in the middle of the fade
+      p.endPlanned = true;
+      const t = ctx.currentTime, end = t + left;
+      try {
+        // Fade out at the end of the part (setting), or a quick 10 ms one where a trim cuts it off mid-sound.
+        const f = fadeOutSec > 0 ? fadeOutSec : toEnd ? 0 : 0.01;
+        if (f) { g.gain.setValueAtTime(gain, Math.max(t, end - f)); g.gain.linearRampToValueAtTime(0, end); }
+      } catch {}
+    }
+    // A trimmed part ends right here. At the end of the file the element's own 'ended' does it: this later check
+    // only ends a voice whose element has really stopped, and never cuts one that is still playing.
+    p.timer = toEnd ? setTimeout(() => (el.ended || el.paused ? p.finish() : plan()), left * 1000 + 1500)
+                    : setTimeout(p.finish, left * 1000 + 30);
   };
   el.onplaying = el.onseeked = plan;
   const pr = el.play();
@@ -916,20 +926,20 @@ async function loadAudio(bank, i, file) {
   const tooLong = () => toast(`"${file.name}" kepanjangan (maks ${MAX_MINUTES} menit).`);
   const tooMuch = () => toast(`Memori hampir penuh. Hapus suara yang panjang dulu, baru masukin "${file.name}".`);
   const unreadable = () => toast(`"${file.name}" gak bisa dibaca. Coba format mp3, wav, atau ogg.`);
-  const dur = await probeDuration(file);
-  let long = Number.isFinite(dur) && dur >= STREAM_SEC;   // long sounds are streamed: they don't count against memory
+  const dur = await probeDuration(file);   // the player's idea of the length (only a guess for some MP3s)
+  const lowRate = Number.isFinite(dur) && dur >= STREAM_SEC;   // probably long: probably streamed (no memory cost)
   if (Number.isFinite(dur)) {
     if (dur > MAX_MINUTES * 60) { tooLong(); return false; }
-    if (!long && usedBytes(k) + dur * main.ctx.sampleRate * 2 * 4 > MAX_TOTAL_MB * 1048576) { tooMuch(); return false; }
+    if (!lowRate && usedBytes(k) + dur * main.ctx.sampleRate * 2 * 4 > MAX_TOTAL_MB * 1048576) { tooMuch(); return false; }
   }
   let buf;
-  // A long sound is only decoded at 3 kHz: enough to check the file & draw its waveform, ~16x smaller.
-  try { buf = long ? await lowRateDecode(file) : await main.ctx.decodeAudioData(await file.arrayBuffer()); }
+  // A long sound is first only decoded at 3 kHz: enough to check the file, measure it & draw its waveform.
+  try { buf = lowRate ? await lowRateDecode(file) : await main.ctx.decodeAudioData(await file.arrayBuffer()); }
   catch { unreadable(); return false; }
-  if (buf.duration > MAX_MINUTES * 60) { tooLong(); return false; }
-  if (!long && buf.duration >= STREAM_SEC) long = true;   // the file's own info said otherwise (or nothing)
-  else if (long && buf.duration < STREAM_SEC) {          // ...the other way round: decode it properly after all
-    long = false;
+  const len = buf.duration;   // the real length
+  if (len > MAX_MINUTES * 60) { tooLong(); return false; }
+  const long = len >= STREAM_SEC && lengthsMatch(dur, len);   // streamed (see lengthsMatch)
+  if (!long && lowRate) {   // not streamed after all: it needs a proper decode
     try { buf = await main.ctx.decodeAudioData(await file.arrayBuffer()); } catch { unreadable(); return false; }
   }
   if (!long && usedBytes(k) + bufBytes(buf) > MAX_TOTAL_MB * 1048576) { tooMuch(); return false; }
@@ -950,11 +960,12 @@ async function loadAudio(bank, i, file) {
   stopVoice(k);
   buffers.delete(k);
   dropStream(k);
-  if (long) addStream(k, blob, Number.isFinite(dur) ? dur : buf.duration, peaksOf(buf, 2048));
+  if (long) addStream(k, blob, dur, peaksOf(buf, 2048));
   else buffers.set(k, buf);
   $('#trimWave').dataset.sig = '';   // new sound: redraw the editor's waveform
   const slot = state.pads[bank][i];
   slot.hasAudio = true;
+  slot.len = +len.toFixed(3);   // the real length: lets a restart decide "stream or not" without decoding again
   delete slot.broken;
   delete slot.trimStart; delete slot.trimEnd;   // file baru: potongan lama gak berlaku
   slot.name = file.name.replace(/\.[^.]+$/, '').slice(0, 40);
@@ -971,6 +982,7 @@ async function clearAudio(bank, i) {
   Object.assign(state.pads[bank][i], { hasAudio: false, name: '' });
   delete state.pads[bank][i].broken;
   delete state.pads[bank][i].trimStart; delete state.pads[bank][i].trimEnd;
+  delete state.pads[bank][i].len;
   save();
   render();
 }
@@ -1008,7 +1020,7 @@ const RESTORE_MARK = 'mvave-soundboard-restoring';
 // Halaman ditutup / di-refresh biasa (bukan crash) di tengah pemuatan: penandanya dibuang.
 window.addEventListener('pagehide', () => { try { localStorage.removeItem(RESTORE_MARK); } catch {} });
 async function restoreAudio(quiet = false) {
-  let failed = 0, missing = 0, skipped = 0, crashed = null;
+  let failed = 0, missing = 0, skipped = 0, crashed = null, lensAdded = false;
   try { crashed = localStorage.getItem(RESTORE_MARK); localStorage.removeItem(RESTORE_MARK); } catch {}
   for (const b of BANKS) for (let i = 0; i < 16; i++) {
     const s = state.pads[b][i], k = keyOf(b, i);
@@ -1020,18 +1032,28 @@ async function restoreAudio(quiet = false) {
     if (!blob) { s.hasAudio = false; missing++; continue; }
     try {
       try { localStorage.setItem(RESTORE_MARK, k); } catch {}
-      // Long sounds aren't decoded at all: they play from the stored file (their waveform is read when needed).
+      // Long sounds aren't decoded: they play from the stored file (their waveform is read when needed).
       const dur = await probeDuration(blob);
-      if (Number.isFinite(dur) && dur >= STREAM_SEC) { addStream(k, blob, dur); continue; }
+      if (Number.isFinite(dur) && dur >= STREAM_SEC) {
+        // The real length is saved with the pad. Pads saved before that get it once, from a quick 3 kHz decode.
+        let len = Number(s.len), peaks = null;
+        if (!(len > 0)) {
+          const low = await lowRateDecode(blob);
+          len = low.duration; peaks = peaksOf(low, 2048);
+          s.len = +len.toFixed(3); lensAdded = true;
+        }
+        if (lengthsMatch(dur, len)) { addStream(k, blob, dur, peaks); continue; }
+      }
       const buf = await main.ctx.decodeAudioData(await blob.arrayBuffer());
-      if (buf.duration >= STREAM_SEC) { addStream(k, blob, buf.duration, peaksOf(buf, 2048)); continue; }
+      if (!(Number(s.len) > 0)) { s.len = +buf.duration.toFixed(3); lensAdded = true; }
+      if (buf.duration >= STREAM_SEC && lengthsMatch(dur, buf.duration)) { addStream(k, blob, dur, peaksOf(buf, 2048)); continue; }
       if (usedBytes() + bufBytes(buf) > MAX_TOTAL_MB * 1048576) { skipped++; continue; }
       buffers.set(k, buf);
     }
     catch { failed++; }
     finally { try { localStorage.removeItem(RESTORE_MARK); } catch {} }
   }
-  if (missing) save();
+  if (missing || lensAdded) save();
   if (quiet) {}
   else if (failed) toast(`${failed} suara gagal dimuat. Coba buka ulang (F5).`);
   else if (skipped) toast(`${skipped} suara gak kemuat. Ganti file-nya di pad yang ada tanda ⚠.`);
@@ -1110,6 +1132,30 @@ const SYNTHS = {
     const n = noise(c, 1.2); n.connect(filt(c, 'highpass', 5000)).connect(env(c, 0.5, 0.45, 1.15)).connect(c.destination); n.start(0.5);
   }],
 };
+// The app keeps this page "visible" to the browser only until it has played media once: the browser won't load
+// or play media in a hidden page that never has, and the window sits in the tray from login. A silent 0.2 s clip
+// does that right at the start; then the app lets the page be hidden like any other while the window is hidden
+// (tested: long pads still start in 5-11 ms, and it saves ~140 MB of GPU memory).
+function unlockMedia(tries = 0) {
+  if (!IN_APP || !window.chrome?.webview) return;
+  const url = URL.createObjectURL(toWav(new AudioBuffer({ length: 1600, numberOfChannels: 1, sampleRate: 8000 })));
+  const el = new Audio(url);
+  let node = null, done = false;
+  try { node = main.ctx.createMediaElementSource(el); node.connect(main.ctx.destination); } catch {}
+  const end = ok => {
+    if (done) return;
+    done = true;
+    try { el.pause(); } catch {}
+    try { if (node) node.disconnect(); } catch {}
+    el.removeAttribute('src');
+    try { el.load(); } catch {}
+    URL.revokeObjectURL(url);
+    if (ok) chrome.webview.postMessage('sb:media-ready');
+    else if (tries < 5) setTimeout(() => unlockMedia(tries + 1), 3000);   // the app keeps the page visible meanwhile
+  };
+  el.onplaying = () => end(true);
+  el.play().catch(() => end(false));
+}
 function toWav(buf) {
   const ch = buf.numberOfChannels, len = buf.length, sr = buf.sampleRate;
   const dv = new DataView(new ArrayBuffer(44 + len * ch * 2));
@@ -2584,6 +2630,7 @@ function startAll() {
   // Selama nunggu giliran, tab lain bisa udah ngubah setelan: pakai yang paling baru dari penyimpanan.
   reloadState();
   active = true;
+  unlockMedia();
   enqueue(restoreAudio);
   ensurePersistentStorage();
   if (state.midiSource === 'chrome') initMIDI();
