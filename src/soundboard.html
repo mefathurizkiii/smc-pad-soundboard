@@ -136,6 +136,22 @@
     border-radius: 7px; font-size: 14px; opacity: 0; transition: opacity .1s; }
   .pad:hover .edit, .pad:focus-within .edit { opacity: 1; }
   .pad:hover kbd { visibility: hidden; }   /* ketutup tombol ✎ */
+  /* ⠿ = geser pad ke pad lain (cuma di pad yang ada suaranya). Nomor pad ketutup pas kursor lewat. */
+  .pad .grip { position: absolute; top: 6px; left: 6px; width: 28px; height: 28px; padding: 0; border-radius: 7px;
+    font-size: 15px; line-height: 1; opacity: 0; transition: opacity .1s; cursor: grab; touch-action: none; }
+  .pad:hover .grip, .pad:focus-within .grip { opacity: 1; }
+  .pad.filled:hover .top .num { visibility: hidden; }
+  .pad.drag-src { opacity: .35; }
+  .pad.move-target { outline: 2px solid #fff; outline-offset: 2px; }
+  .pad.move-target::after { content: attr(data-move); position: absolute; left: 8px; right: 8px; bottom: 10px;
+    padding: 3px 6px; border-radius: 6px; background: rgba(0,0,0,.65); color: #fff; font-size: 12px; font-weight: 600;
+    text-align: center; }
+  #tabs button.drag-over { background: #2b2b38; color: #fff; }
+  .drag-ghost { position: fixed; z-index: 50; left: 0; top: 0; pointer-events: none; max-width: 180px;
+    padding: 8px 12px; border-radius: 10px; font-weight: 700; font-size: 14px; color: #fff; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; background: hsl(var(--h) 45% 26%); border: 1px solid hsl(var(--h) 60% 50%);
+    box-shadow: 0 12px 30px rgba(0,0,0,.55); transform: translate(-50%, -120%) rotate(-2deg); }
+  body.pad-dragging, body.pad-dragging * { cursor: grabbing !important; user-select: none; }
   /* Info teknis (nomor note, kode CC) cuma muncul kalau dinyalain di Setelan → Lanjutan. */
   .tech-only { display: none !important; }
   body.tech .tech-only { display: revert !important; }
@@ -306,6 +322,7 @@
             <li><b>Main:</b> pencet pad di alat, klik pad, atau tombol keyboard di pojok pad.</li>
             <li><b>Isi suara:</b> seret file audio ke pad, atau klik pad kosong.</li>
             <li><b>Ubah pad:</b> klik kanan pad, atau ✎ di pojoknya.</li>
+            <li><b>Pindahin pad:</b> tarik ⠿ di pojok kiri atas ke pad lain (yang ada isinya = tukeran).</li>
             <li><b>Stop semua:</b> tombol merah, atau <kbd>Esc</kbd>.</li>
           </ul>
         </div>
@@ -609,6 +626,15 @@ const idb = (() => {
     del: k => tx('readwrite', s => s.delete(k)),
     // Ganti semua isi sekaligus, satu transaksi: berhasil semua, atau gak berubah sama sekali.
     replaceAll: entries => tx('readwrite', s => { let r = s.clear(); for (const [k, v] of entries) r = s.put(v, k); return r; }),
+    // Swaps two pads' files in one transaction: both move, or nothing does. A pad without a file leaves the other empty.
+    swap: (a, b) => tx('readwrite', s => {
+      const ra = s.get(a), rb = s.get(b);
+      rb.onsuccess = () => {   // requests run in order: ra is done by now
+        if (rb.result === undefined) s.delete(a); else s.put(rb.result, a);
+        if (ra.result === undefined) s.delete(b); else s.put(ra.result, b);
+      };
+      return rb;
+    }),
   };
 })();
 
@@ -985,6 +1011,37 @@ async function clearAudio(bank, i) {
   delete state.pads[bank][i].len;
   save();
   render();
+}
+// Moves a pad's sound & settings to another pad (any bank). If that pad has a sound too, the two swap.
+// The pad's place on the controller (its MIDI note) stays put: PAD 2 on the device plays whatever is on pad 2 now.
+async function movePad(from, to) {
+  const a = keyOf(from.bank, from.i), b = keyOf(to.bank, to.i);
+  if (a === b || !active) return;
+  const sa = state.pads[from.bank][from.i], sb = state.pads[to.bank][to.i];
+  stopVoice(a, 0.03);
+  stopVoice(b, 0.03);
+  // The stored files first (one transaction). A long pad then plays from its file under the new pad.
+  const ra = streams.get(a), rb = streams.get(b);
+  let fileToB = null, fileToA = null;
+  try {
+    await idb.swap(a, b);
+    if (ra) fileToB = await idb.get(b);
+    if (rb) fileToA = await idb.get(a);
+  } catch { toast('Gagal mindahin pad. Gak ada yang berubah.'); return; }
+  // From here on nothing waits, so the screen never shows a half-moved pad.
+  const ba = buffers.get(a), bb = buffers.get(b);
+  buffers.delete(a); buffers.delete(b);
+  if (ba) buffers.set(b, ba);
+  if (bb) buffers.set(a, bb);
+  dropStream(a); dropStream(b);
+  state.pads[to.bank][to.i] = { ...sa, midi: sb.midi };
+  state.pads[from.bank][from.i] = { ...sb, midi: sa.midi };
+  if (ra) addStream(b, fileToB || ra.blob, ra.dur, ra.peaks);
+  if (rb) addStream(a, fileToA || rb.blob, rb.dur, rb.peaks);
+  save();
+  render();
+  const where = (p, other) => `PAD ${p.i + 1}${p.bank !== other.bank ? ' bank ' + p.bank : ''}`;
+  toast(sb.hasAudio ? `${where(from, to)} & ${where(to, from)} ditukar.` : `"${sa.name || 'Tanpa nama'}" dipindah ke ${where(to, from)}.`);
 }
 // Masukin file / isi suara contoh dijalanin antre satu-satu, biar dua drop yang cepet gak rebutan pad kosong.
 let fileQueue = Promise.resolve();
@@ -1482,6 +1539,7 @@ function padHTML(bank, i) {
     <div class="top"><span class="num">${i + 1}</span><kbd title="Tombol keyboard">${KEYS[i].toUpperCase()}</kbd></div>
     ${s.hasAudio ? `<div class="name">${esc(s.name || 'Tanpa nama')}</div><div class="chips">${chips.join('')}${note}</div>`
                  : `<div class="plus">+</div><div class="empty-hint">Klik / seret file ke sini</div>${note ? `<div class="chips">${note}</div>` : ''}`}
+    ${s.hasAudio ? `<button class="grip" type="button" data-grip="${i}" title="Geser ke pad lain buat mindahin" aria-label="Pindahin PAD ${i + 1}">⠿</button>` : ''}
     <button class="edit" type="button" data-edit="${i}" title="Ubah pad" aria-label="Ubah PAD ${i + 1}">✎</button>
     <div class="bar"><i></i></div>
   </div>`;
@@ -1898,7 +1956,7 @@ navigator.mediaDevices?.addEventListener?.('devicechange', listOutputs);
 const grid = $('#grid');
 let pointerPad = null;
 grid.addEventListener('pointerdown', e => {
-  if (e.button !== 0 || e.target.closest('.edit')) return;
+  if (e.button !== 0 || e.target.closest('.edit, .grip')) return;
   const pad = e.target.closest('.pad');
   if (!pad) return;
   const i = +pad.dataset.i;
@@ -1962,6 +2020,7 @@ window.addEventListener('drop', e => {
 const typing = e => e.target.closest?.('input[type=text], select, textarea, dialog');
 document.addEventListener('keydown', e => {
   if (typing(e)) return;
+  if (e.key === 'Escape' && padDrag) { endPadDrag(false); return; }   // just cancels the move
   if (e.key === 'Escape') {
     if (!$('#helpBox').hidden) setHelp(false);   // and still do the normal Esc job below (Esc = emergency stop)
     if (wizard) stopWizard();
@@ -1991,7 +2050,76 @@ window.addEventListener('blur', () => {
   keyHeld.forEach(h => releaseHeld(h.bank, h.i));
   keyHeld.clear();
   releasePointer();
+  if (padDrag) endPadDrag(false);
 });
+
+// ---------- geser pad (⠿) ke pad lain ----------
+// Drag a pad by its ⠿ handle onto another pad: an empty one gets it, a filled one swaps with it. Hovering a bank tab
+// for a moment opens that bank, to move it there. Esc, or letting go anywhere but a pad, cancels.
+// It's a handle (not the whole pad) because pressing a pad plays it at once: a whole-pad drag would blip the sound.
+let padDrag = null;   // { from: { bank, i }, ghost, target, tab, tabTimer }
+grid.addEventListener('pointerdown', e => {
+  const grip = e.target.closest('.grip');
+  if (!grip || e.button !== 0) return;
+  e.preventDefault();
+  if (wizard || !active || padDrag) return;
+  const from = { bank: state.bank, i: +grip.dataset.grip }, s = state.pads[from.bank][from.i];
+  const ghost = document.createElement('div');
+  ghost.className = 'drag-ghost';
+  ghost.style.setProperty('--h', Number(s.hue) || 320);
+  ghost.textContent = s.name || 'Tanpa nama';
+  document.body.append(ghost);
+  document.body.classList.add('pad-dragging');
+  padDrag = { from, ghost, target: null, tab: null, tabTimer: 0 };
+  markPadDrag();
+  padDragMove(e);
+});
+// Source dimmed, target outlined with what will happen ("Pindah ke sini" / "Tukar"). Redone after a bank switch.
+function markPadDrag() {
+  grid.querySelectorAll('.pad').forEach(p => {
+    const i = +p.dataset.i, d = padDrag;
+    p.classList.toggle('drag-src', !!d && d.from.bank === state.bank && d.from.i === i);
+    const t = !!d && !!d.target && d.target.bank === state.bank && d.target.i === i;
+    p.classList.toggle('move-target', t);
+    if (t) p.dataset.move = state.pads[state.bank][i].hasAudio ? 'Tukar' : 'Pindah ke sini';
+  });
+  document.querySelectorAll('#tabs [data-bank]').forEach(b => b.classList.toggle('drag-over', !!padDrag && padDrag.tab === b.dataset.bank));
+}
+function padDragMove(e) {
+  const d = padDrag;
+  d.ghost.style.left = e.clientX + 'px';
+  d.ghost.style.top = e.clientY + 'px';
+  const el = document.elementFromPoint(e.clientX, e.clientY);
+  const pad = el && el.closest('#grid .pad');
+  const i = pad ? +pad.dataset.i : -1;
+  d.target = pad && !(d.from.bank === state.bank && d.from.i === i) ? { bank: state.bank, i } : null;
+  // Over the other bank's tab: open it after a moment, so the pad can be dropped there.
+  const tab = el && el.closest('#tabs [data-bank]');
+  const bank = tab && tab.dataset.bank !== state.bank ? tab.dataset.bank : null;
+  if (bank !== d.tab) {
+    clearTimeout(d.tabTimer);
+    d.tab = bank;
+    if (bank) d.tabTimer = setTimeout(() => {
+      if (padDrag !== d) return;
+      state.bank = bank; d.tab = null; d.target = null;
+      save(); render(); renderPanel(); markPadDrag();
+    }, 450);
+  }
+  markPadDrag();
+}
+function endPadDrag(drop) {
+  const d = padDrag;
+  if (!d) return;
+  padDrag = null;
+  clearTimeout(d.tabTimer);
+  d.ghost.remove();
+  document.body.classList.remove('pad-dragging');
+  markPadDrag();
+  if (drop && d.target) enqueue(() => movePad(d.from, d.target));   // in line with sounds being loaded
+}
+document.addEventListener('pointermove', e => { if (padDrag) padDragMove(e); });
+document.addEventListener('pointerup', () => { if (padDrag) endPadDrag(true); });
+document.addEventListener('pointercancel', () => { if (padDrag) endPadDrag(false); });
 
 // tombol-tombol lain
 $('#tabs').addEventListener('click', e => {
