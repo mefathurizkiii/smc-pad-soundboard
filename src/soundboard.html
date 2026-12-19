@@ -660,13 +660,106 @@ const isTrimmed = (slot, dur) => { const [a, b] = trimOf(slot, dur); return a > 
 const fmtT = x => { const m = Math.floor(x / 60); return m + ':' + (x - m * 60).toFixed(2).padStart(5, '0'); };
 const fmtShort = x => Math.floor(x / 60) + ':' + String(Math.floor(x % 60)).padStart(2, '0');
 
+// ---------- long sounds: played straight from the stored file ----------
+// A decoded sound costs ~22 MB of RAM per minute (48 kHz stereo), so a board full of songs filled the memory
+// limit. Sounds of STREAM_SEC or longer are played from their file by an <audio> element instead, routed into
+// the same fade / volume chain, at a few MB each. Every long pad keeps one element per output loaded and parked
+// at its start point, so a press starts about as fast as a decoded sound (~5 ms measured in WebView2).
+const STREAM_SEC = 30;
+const streams = new Map();   // 'A0' -> { blob, url, dur, idle: Map(AudioContext -> player), peaks }
+const durOf = k => buffers.get(k)?.duration ?? streams.get(k)?.dur ?? 0;
+const hasSound = k => buffers.has(k) || streams.has(k);
+function addStream(k, blob, dur, peaks = null) {
+  dropStream(k);
+  streams.set(k, { blob, url: URL.createObjectURL(blob), dur, idle: new Map(), peaks });
+  primeStream(k);
+}
+function dropStream(k) {
+  const r = streams.get(k);
+  if (!r) return;
+  streams.delete(k);
+  r.dead = true;
+  r.idle.forEach(destroyPlayer);
+  r.idle.clear();
+  setTimeout(() => URL.revokeObjectURL(r.url), 10000);   // a player still fading out may need the file a bit longer
+}
+function newPlayer(r, ctx, at) {
+  const el = new Audio();
+  el.preload = 'auto';
+  el.src = r.url;
+  const node = ctx.createMediaElementSource(el);
+  el.currentTime = at;   // before it has loaded this sets where it starts; it seeks there once loaded
+  return { el, node, ctx };
+}
+function destroyPlayer(p) {
+  if (p.dead) return;
+  p.dead = true;
+  clearTimeout(p.timer);
+  clearTimeout(p.stopTimer);
+  const el = p.el;
+  el.onended = el.onerror = el.onplaying = el.onseeked = null;
+  try { el.pause(); } catch {}
+  try { p.node.disconnect(); } catch {}
+  el.removeAttribute('src');
+  try { el.load(); } catch {}
+}
+// Keeps one loaded, paused player per output for a long pad, parked at the pad's start point.
+function primeStream(k) {
+  const r = streams.get(k), slot = state.pads[k[0]]?.[+k.slice(1)];
+  if (!r || r.dead || !slot || !active) return;
+  const [ts] = trimOf(slot, r.dur), live = outs().map(o => o.ctx);
+  r.idle.forEach((p, ctx) => { if (!live.includes(ctx)) { destroyPlayer(p); r.idle.delete(ctx); } });
+  live.forEach(ctx => {
+    const p = r.idle.get(ctx);
+    if (!p) { try { r.idle.set(ctx, newPlayer(r, ctx, ts)); } catch {} }
+    else if (Math.abs(p.el.currentTime - ts) > 0.01) { try { p.el.currentTime = ts; } catch {} }
+  });
+}
+const primeAll = () => streams.forEach((_, k) => primeStream(k));
+// Plays a long pad on one output, into the gain node g: from ts to te, or looping between them.
+// onEnd runs once, when it stops by itself (end of the part, file error). Returns the player.
+function streamNode(r, ctx, g, { ts, te, loop, gain, fadeOutSec, onEnd }) {
+  let p = r.idle.get(ctx);
+  if (p) r.idle.delete(ctx); else p = newPlayer(r, ctx, ts);
+  const el = p.el;
+  if (Math.abs(el.currentTime - ts) > 0.01) el.currentTime = ts;
+  const toEnd = te >= r.dur - 0.05;          // plays to the end of the file
+  el.loop = loop && toEnd && ts < 0.01;      // the whole file loops: the element does that by itself
+  p.node.connect(g);
+  let done = false;
+  p.finish = () => { if (done) return; done = true; destroyPlayer(p); if (onEnd) onEnd(); };
+  el.onended = el.onerror = p.finish;
+  // Plans the end (or a trimmed loop's jump back) from where the element really is now. Runs when playback
+  // starts and after every seek, so a slow start or a stall can't make it cut early or late.
+  const plan = () => {
+    clearTimeout(p.timer);
+    if (done || p.stopping || el.paused) return;
+    const left = Math.max(0, te - el.currentTime);
+    if (loop) {
+      if (!el.loop) p.timer = setTimeout(() => { if (!done && !p.stopping) el.currentTime = ts; }, left * 1000);
+      return;
+    }
+    const t = ctx.currentTime, end = t + left;
+    try {
+      // Fade out at the end of the part (setting), or a quick 10 ms one where a trim cuts it off mid-sound.
+      const f = fadeOutSec > 0 ? fadeOutSec : toEnd ? 0 : 0.01;
+      if (f) { g.gain.setValueAtTime(gain, Math.max(t, end - f)); g.gain.linearRampToValueAtTime(0, end); }
+    } catch {}
+    p.timer = setTimeout(p.finish, left * 1000 + (toEnd ? 1500 : 30));   // the end of the file also fires 'ended'
+  };
+  el.onplaying = el.onseeked = plan;
+  const pr = el.play();
+  if (pr) pr.catch(p.finish);
+  return p;
+}
+
 function play(bank, i, vel = 127) {
   if (!active) return false;   // tab ini lagi gak megang soundboard
   const k = keyOf(bank, i);
   const slot = state.pads[bank][i];
   flash(k);
-  const buf = buffers.get(k);
-  if (!buf) return false;
+  const buf = buffers.get(k), rec = streams.get(k);
+  if (!buf && !rec) return false;
   wake();
   // Audio masih "tidur" (halaman belum pernah diklik) dan pencetannya dari pad MIDI: jangan diantre,
   // nanti semua bunyi barengan pas klik pertama. Klik/keyboard tetap jalan karena itu dihitung interaksi.
@@ -686,14 +779,11 @@ function play(bank, i, vel = 127) {
   const loop = slot.mode === 'loop';
   const fade = FADE_TAG[slot.fade] !== undefined ? slot.fade : 'none';
   const fadeIn = fade === 'in' || fade === 'inout', fadeOut = fade === 'out' || fade === 'inout';
-  const [ts, te] = trimOf(slot, buf.duration), len = te - ts;   // bagian yang dimainin
+  const [ts, te] = trimOf(slot, buf ? buf.duration : rec.dur), len = te - ts;   // bagian yang dimainin
   const fd = Math.min(FADE_SEC, len * 0.4);   // suara pendek: fade-nya maksimal 40% panjang bagiannya
   const id = ++voiceSeq;
-  const nodes = outs().map(o => {
-    const src = o.ctx.createBufferSource();
-    src.buffer = buf;
-    src.loop = loop;
-    if (loop) { src.loopStart = ts; src.loopEnd = te; }   // loop muter di antara mulai & selesai
+  const ended = () => { if (voices.get(k)?.id === id) { voices.delete(k); wakeTick(); } };
+  const nodes = outs().map((o, n) => {
     const g = o.ctx.createGain();   // naik-turun fade
     const pv = o.ctx.createGain();  // volume pad
     pv.gain.value = slot.vol;
@@ -702,20 +792,34 @@ function play(bank, i, vel = 127) {
     // dan sebelum mesin audio sempet jalan nilainya masih 1 (bawaan) → bunyi "blep" keras.
     if (fadeIn) { g.gain.value = 0; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + fd); }
     else g.gain.value = gain;
+    g.connect(pv);
+    pv.connect(o.master);
+    if (rec) {
+      // Long pad: played from its file (the end & fade out are planned once it's really playing).
+      try {
+        const player = streamNode(rec, o.ctx, g, { ts, te, loop, gain, fadeOutSec: fadeOut && !loop ? fd : 0, onEnd: n ? null : ended });
+        return { player, g, pv, ctx: o.ctx };
+      } catch { return { g, pv, ctx: o.ctx }; }
+    }
     // Fade out di ujung suara (kalau bukan loop): turun pelan-pelan sebelum habis.
     if (fadeOut && !loop) {
       const end = t + len;
       g.gain.setValueAtTime(gain, end - fd);
       g.gain.linearRampToValueAtTime(0, end);
     }
+    const src = o.ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = loop;
+    if (loop) { src.loopStart = ts; src.loopEnd = te; }   // loop muter di antara mulai & selesai
     src.connect(g);
-    g.connect(pv);
-    pv.connect(o.master);
     if (loop) src.start(t, ts); else src.start(t, ts, len);
     return { src, g, pv, ctx: o.ctx };
   });
-  nodes[0].src.onended = () => { if (voices.get(k)?.id === id) { voices.delete(k); wakeTick(); } };
-  voices.set(k, { id, nodes, loop, dur: len, off: ts, t0: performance.now(), fadeOut: fadeOut ? fd : 0 });
+  if (nodes[0].src) nodes[0].src.onended = ended;
+  else if (!nodes[0].player) setTimeout(ended, 0);   // the file couldn't be opened
+  voices.set(k, { id, nodes, loop, dur: len, off: ts, t0: performance.now(), fadeOut: fadeOut ? fd : 0,
+                  el: nodes[0].player ? nodes[0].player.el : null });
+  if (rec) setTimeout(() => primeStream(k), 0);   // the next press gets a fresh, ready player
   wakeTick();
   return true;
 }
@@ -727,7 +831,7 @@ function setVoiceVol(k, v) {
 // fade = lama turunnya (detik). Kosong = ikut setelan pad (fade out ±1,5 detik, atau cepet 0,03 detik).
 const tails = new Set();   // suara yang udah distop tapi masih fade out
 function fadeNodes(nodes, f) {
-  nodes.forEach(({ src, g, ctx }) => {
+  nodes.forEach(({ src, player, g, ctx }) => {
     try {
       const t = ctx.currentTime;
       // Mulai turun dari volume yang lagi kedengeran sekarang (walau lagi di tengah fade in).
@@ -736,8 +840,14 @@ function fadeNodes(nodes, f) {
       g.gain.cancelScheduledValues(t);
       g.gain.setValueAtTime(now, t);
       g.gain.linearRampToValueAtTime(0, t + f);
-      src.stop(t + f + 0.01);
+      if (src) src.stop(t + f + 0.01);
     } catch {}
+    if (player) {   // long pad: pause & let go of its element once the fade is done
+      player.stopping = true;
+      clearTimeout(player.timer);
+      clearTimeout(player.stopTimer);
+      player.stopTimer = setTimeout(() => player.finish(), (f + 0.03) * 1000);
+    }
   });
 }
 function stopVoice(k, fade = null) {
@@ -779,6 +889,7 @@ const isAudio = f => f.type.startsWith('audio/') || /\.(mp3|wav|ogg|oga|m4a|aac|
 
 // Batas biar tab gak kehabisan memori: file audio dibongkar jadi data mentah yang jauh lebih gede
 // (1 menit stereo ≈ 23 MB). Total semua pad juga dibatasi, biar tab gak crash.
+// Only short sounds are decoded (long ones stream, see STREAM_SEC), so in practice this limit is out of reach.
 const MAX_FILE_MB = 100, MAX_MINUTES = 15, MAX_TOTAL_MB = 1200;   // 100 MB fits ~10 min of uncompressed WAV
 const bufBytes = b => b.length * b.numberOfChannels * 4;
 const usedBytes = (skip = null) => { let n = 0; buffers.forEach((b, k) => { if (k !== skip) n += bufBytes(b); }); return n; };
@@ -804,24 +915,44 @@ async function loadAudio(bank, i, file) {
   }
   const tooLong = () => toast(`"${file.name}" kepanjangan (maks ${MAX_MINUTES} menit).`);
   const tooMuch = () => toast(`Memori hampir penuh. Hapus suara yang panjang dulu, baru masukin "${file.name}".`);
+  const unreadable = () => toast(`"${file.name}" gak bisa dibaca. Coba format mp3, wav, atau ogg.`);
   const dur = await probeDuration(file);
+  let long = Number.isFinite(dur) && dur >= STREAM_SEC;   // long sounds are streamed: they don't count against memory
   if (Number.isFinite(dur)) {
     if (dur > MAX_MINUTES * 60) { tooLong(); return false; }
-    if (usedBytes(k) + dur * main.ctx.sampleRate * 2 * 4 > MAX_TOTAL_MB * 1048576) { tooMuch(); return false; }
+    if (!long && usedBytes(k) + dur * main.ctx.sampleRate * 2 * 4 > MAX_TOTAL_MB * 1048576) { tooMuch(); return false; }
   }
   let buf;
-  try { buf = await main.ctx.decodeAudioData(await file.arrayBuffer()); }
-  catch { toast(`"${file.name}" gak bisa dibaca. Coba format mp3, wav, atau ogg.`); return false; }
+  // A long sound is only decoded at 3 kHz: enough to check the file & draw its waveform, ~16x smaller.
+  try { buf = long ? await lowRateDecode(file) : await main.ctx.decodeAudioData(await file.arrayBuffer()); }
+  catch { unreadable(); return false; }
   if (buf.duration > MAX_MINUTES * 60) { tooLong(); return false; }
-  if (usedBytes(k) + bufBytes(buf) > MAX_TOTAL_MB * 1048576) { tooMuch(); return false; }
+  if (!long && buf.duration >= STREAM_SEC) long = true;   // the file's own info said otherwise (or nothing)
+  else if (long && buf.duration < STREAM_SEC) {          // ...the other way round: decode it properly after all
+    long = false;
+    try { buf = await main.ctx.decodeAudioData(await file.arrayBuffer()); } catch { unreadable(); return false; }
+  }
+  if (!long && usedBytes(k) + bufBytes(buf) > MAX_TOTAL_MB * 1048576) { tooMuch(); return false; }
+  let saved = true;
   try { await idb.set(k, file); }
   catch {
+    saved = false;
     // File lama di penyimpanan jangan dibiarin (nanti pas refresh malah bunyi suara lama dengan nama baru).
     try { await idb.del(k); } catch {}
     toast('Suara masuk, tapi gak kesimpen. Bakal ilang pas dibuka ulang.');
   }
+  // A long pad plays from the stored copy (not the dropped file, which may be moved or deleted later).
+  let blob = null;
+  if (long) {
+    if (saved) { try { blob = await idb.get(k); } catch {} }
+    if (!blob) blob = new Blob([await file.arrayBuffer()], { type: file.type });
+  }
   stopVoice(k);
-  buffers.set(k, buf);
+  buffers.delete(k);
+  dropStream(k);
+  if (long) addStream(k, blob, Number.isFinite(dur) ? dur : buf.duration, peaksOf(buf, 2048));
+  else buffers.set(k, buf);
+  $('#trimWave').dataset.sig = '';   // new sound: redraw the editor's waveform
   const slot = state.pads[bank][i];
   slot.hasAudio = true;
   delete slot.broken;
@@ -835,6 +966,7 @@ async function clearAudio(bank, i) {
   const k = keyOf(bank, i);
   stopVoice(k);
   buffers.delete(k);
+  dropStream(k);
   try { await idb.del(k); } catch {}
   Object.assign(state.pads[bank][i], { hasAudio: false, name: '' });
   delete state.pads[bank][i].broken;
@@ -880,7 +1012,7 @@ async function restoreAudio(quiet = false) {
   try { crashed = localStorage.getItem(RESTORE_MARK); localStorage.removeItem(RESTORE_MARK); } catch {}
   for (const b of BANKS) for (let i = 0; i < 16; i++) {
     const s = state.pads[b][i], k = keyOf(b, i);
-    if (!s.hasAudio || buffers.has(k)) continue;
+    if (!s.hasAudio || hasSound(k)) continue;
     if (k === crashed) { s.broken = true; save(); }
     if (s.broken) { skipped++; continue; }
     let blob;
@@ -888,7 +1020,11 @@ async function restoreAudio(quiet = false) {
     if (!blob) { s.hasAudio = false; missing++; continue; }
     try {
       try { localStorage.setItem(RESTORE_MARK, k); } catch {}
+      // Long sounds aren't decoded at all: they play from the stored file (their waveform is read when needed).
+      const dur = await probeDuration(blob);
+      if (Number.isFinite(dur) && dur >= STREAM_SEC) { addStream(k, blob, dur); continue; }
       const buf = await main.ctx.decodeAudioData(await blob.arrayBuffer());
+      if (buf.duration >= STREAM_SEC) { addStream(k, blob, buf.duration, peaksOf(buf, 2048)); continue; }
       if (usedBytes() + bufBytes(buf) > MAX_TOTAL_MB * 1048576) { skipped++; continue; }
       buffers.set(k, buf);
     }
@@ -1288,8 +1424,8 @@ function padHTML(bank, i) {
     if (s.mode === 'loop') chips.push('<span class="chip">⟳ Loop</span>');
     if (s.mode === 'hold') chips.push('<span class="chip">Tahan</span>');
     if (s.fade && s.fade !== 'none' && FADE_TAG[s.fade]) chips.push(`<span class="chip">Fade${FADE_TAG[s.fade]}</span>`);
-    const tb = buffers.get(keyOf(bank, i));
-    if (tb && isTrimmed(s, tb.duration)) { const [a, b] = trimOf(s, tb.duration); chips.push(`<span class="chip" title="Cuma bagian ini yang dimainin">✂ ${fmtShort(a)}–${fmtShort(b)}</span>`); }
+    const td = durOf(keyOf(bank, i));
+    if (td && isTrimmed(s, td)) { const [a, b] = trimOf(s, td); chips.push(`<span class="chip" title="Cuma bagian ini yang dimainin">✂ ${fmtShort(a)}–${fmtShort(b)}</span>`); }
     if (s.broken) chips.push('<span class="chip warn">⚠ Ganti file</span>');
   }
   const note = s.midi ? `<span class="note tech-only">N${esc(s.midi.note)}</span>` : '';
@@ -1367,6 +1503,9 @@ function redrawGap() {
 }
 function tick() {
   tickQueued = false;
+  // The app keeps this page "visible" while its window sits in the tray (so long pads can play), and tells it
+  // the real state: nothing to draw then. It's redrawn as soon as the window shows (the 'sbvisibility' event).
+  if (window.__sbHidden) { tickIdle = true; return; }
   let next = -1;   // -1 = stop the loop
   try {
     const busy = voices.size > 0 || !!(edit && dlg.open);
@@ -1389,7 +1528,8 @@ function tickFrame() {
     el.classList.toggle('playing', !!v);
     const bar = el.lastElementChild.firstElementChild;
     if (v) {
-      let p = (now - v.t0) / 1000 / v.dur;
+      // A long pad reports where its file really is; a decoded one runs exactly on the clock.
+      let p = v.el ? (v.el.currentTime - v.off) / v.dur : (now - v.t0) / 1000 / v.dur;
       if (v.loop) p %= 1;
       bar.style.transform = 'scaleX(' + Math.min(1, Math.max(0, p)) + ')';
     } else bar.style.transform = '';
@@ -1399,12 +1539,13 @@ function tickFrame() {
   });
   stopBtn.classList.toggle('live', voices.size > 0);   // merah nyala selama masih ada suara
   if (edit && dlg.open) {
-    const ph = $('#trimPh'), v = voices.get(keyOf(edit.bank, edit.i)), b = buffers.get(keyOf(edit.bank, edit.i));
-    if (v && b) {
-      let p = (now - v.t0) / 1000;
-      p = v.loop ? p % v.dur : Math.min(p, v.dur);
+    const k = keyOf(edit.bank, edit.i), ph = $('#trimPh'), v = voices.get(k), d = durOf(k);
+    if (v && d) {
+      let pos;
+      if (v.el) pos = v.el.currentTime;
+      else { let p = (now - v.t0) / 1000; p = v.loop ? p % v.dur : Math.min(p, v.dur); pos = v.off + p; }
       ph.hidden = false;
-      ph.style.left = ((v.off + p) / b.duration * 100) + '%';
+      ph.style.left = (pos / d * 100) + '%';
     } else ph.hidden = true;
   }
 }
@@ -1439,20 +1580,48 @@ function peaksOf(buf, cols) {
   peakCache.set(buf, c);
   return c;
 }
+// Decodes at 3 kHz, the lowest rate Web Audio allows: enough to check a long file and draw its waveform,
+// at ~1/16 of the memory of a normal decode.
+const lowRateDecode = async blob => new OfflineAudioContext(1, 1, 3000).decodeAudioData(await blob.arrayBuffer());
+// Waveform columns for the trim editor. A long pad keeps no decoded sound, only 2048 peaks (read when first needed).
+function padPeaks(k, cols) {
+  const buf = buffers.get(k);
+  if (buf) return peaksOf(buf, cols);
+  const r = streams.get(k);
+  if (!r) return null;
+  if (!r.peaks) { loadStreamPeaks(k); return null; }
+  const src = r.peaks, n = src.length, out = new Float32Array(cols);
+  for (let x = 0; x < cols; x++) {
+    const a = Math.floor(x * n / cols), b = Math.max(a + 1, Math.floor((x + 1) * n / cols));
+    for (let i = a; i < b && i < n; i++) if (src[i] > out[x]) out[x] = src[i];
+  }
+  return out;
+}
+async function loadStreamPeaks(k) {
+  const r = streams.get(k);
+  if (!r || r.peaks || r.peaksBusy) return;
+  r.peaksBusy = true;
+  try { r.peaks = peaksOf(await lowRateDecode(r.blob), 2048); }
+  catch { r.peaks = new Float32Array(2048); }   // can't read it: a flat line, trimming still works
+  r.peaksBusy = false;
+  if (edit && keyOf(edit.bank, edit.i) === k && streams.get(k) === r) renderTrim();
+}
 function renderTrim(updateInputs = true) {
   if (!edit) return;
-  const buf = buffers.get(keyOf(edit.bank, edit.i));
-  $('#trimWrap').hidden = !buf;
-  if (!buf) return;
-  const s = edSlot(), dur = buf.duration, [a, b] = trimOf(s, dur);
+  const k = keyOf(edit.bank, edit.i), dur = durOf(k);
+  $('#trimWrap').hidden = !dur;
+  if (!dur) return;
+  const s = edSlot(), [a, b] = trimOf(s, dur);
   const box = $('#trimBox'), cv = $('#trimWave');
   const w = box.clientWidth, h = box.clientHeight, dpr = window.devicePixelRatio || 1;
   if (w > 0 && h > 0) {
-    const sig = `${keyOf(edit.bank, edit.i)}|${buf.length}|${w}|${h}|${s.hue}`;
+    const ready = buffers.has(k) || !!streams.get(k)?.peaks;
+    const sig = `${k}|${dur}|${w}|${h}|${s.hue}|${ready}`;
     if (cv.dataset.sig !== sig) {
       cv.dataset.sig = sig;
       cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
-      const g = cv.getContext('2d'), cols = Math.max(1, Math.round(w)), pk = peaksOf(buf, cols);
+      const g = cv.getContext('2d'), cols = Math.max(1, Math.round(w));
+      const pk = padPeaks(k, cols) || new Float32Array(cols);   // still reading a long pad's waveform: flat for now
       let top = 0;
       for (let x = 0; x < cols; x++) if (pk[x] > top) top = pk[x];
       const scale = top > 0 ? 1 / top : 1;
@@ -1480,12 +1649,12 @@ function renderTrim(updateInputs = true) {
 }
 function refreshEditor() {
   if (!edit) return;
-  const { bank, i } = edit, s = state.pads[bank][i], buf = buffers.get(keyOf(bank, i));
+  const { bank, i } = edit, s = state.pads[bank][i], dur = durOf(keyOf(bank, i));
   $('#edTitle').textContent = `PAD${i + 1} · Bank ${bank}`;
   if (document.activeElement !== $('#edName')) $('#edName').value = s.name;
-  $('#edFile').textContent = buf ? `· ${buf.duration.toFixed(1)} detik` : '· belum ada (pilih file, atau seret ke sini)';
-  $('#edPlay').disabled = $('#edClear').disabled = !buf;
-  $('#edPick').classList.toggle('primary', !buf);
+  $('#edFile').textContent = dur ? `· ${dur >= 60 ? fmtShort(dur) : dur.toFixed(1) + ' detik'}` : '· belum ada (pilih file, atau seret ke sini)';
+  $('#edPlay').disabled = $('#edClear').disabled = !dur;
+  $('#edPick').classList.toggle('primary', !dur);
   document.querySelectorAll('#edMode button').forEach(b => b.classList.toggle('active', b.dataset.mode === s.mode));
   $('#edModeHint').textContent = MODE_HINT[s.mode];
   const fade = FADE_TAG[s.fade] !== undefined ? s.fade : 'none';
@@ -1547,7 +1716,10 @@ $('#edFade').addEventListener('click', e => {
 // Geser penanda: yang paling deket sama titik yang diklik ikut digeser.
 let trimDrag = null;
 const trimBox = $('#trimBox');
-const trimBuf = () => edit ? buffers.get(keyOf(edit.bank, edit.i)) : null;
+// The edited pad's length, as { duration } (decoded or streamed alike).
+const trimBuf = () => { const d = edit ? durOf(keyOf(edit.bank, edit.i)) : 0; return d ? { duration: d } : null; };
+// A long pad's ready players sit at its start point: move them along when the start changes.
+const trimMoved = () => { if (edit) primeStream(keyOf(edit.bank, edit.i)); };
 function trimSecAt(e, dur) {
   const r = trimBox.getBoundingClientRect();
   return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * dur;
@@ -1578,7 +1750,7 @@ trimBox.addEventListener('pointermove', e => {
   if (trimDrag === 'a') setTrim(Math.min(x, b - MIN_TRIM), b, dur); else setTrim(a, Math.max(x, a + MIN_TRIM), dur);
   renderTrim();
 });
-const trimDone = () => { if (!trimDrag) return; trimDrag = null; save(); render(); };
+const trimDone = () => { if (!trimDrag) return; trimDrag = null; save(); render(); trimMoved(); };
 trimBox.addEventListener('pointerup', trimDone);
 trimBox.addEventListener('pointercancel', trimDone);
 trimBox.addEventListener('lostpointercapture', trimDone);
@@ -1590,7 +1762,7 @@ function trimFromInputs() {
   if (!Number.isFinite(a)) a = 0;
   if (!Number.isFinite(b) || b <= 0) b = dur;
   setTrim(a, b, dur);
-  save(); render(); renderTrim();
+  save(); render(); renderTrim(); trimMoved();
 }
 for (const id of ['#trimStart', '#trimEnd']) {
   $(id).addEventListener('change', trimFromInputs);
@@ -1601,7 +1773,7 @@ $('#trimReset').addEventListener('click', () => {
   if (!edit) return;
   const s = edSlot();
   delete s.trimStart; delete s.trimEnd;
-  save(); render(); renderTrim();
+  save(); render(); renderTrim(); trimMoved();
 });
 $('#edVol').addEventListener('input', e => {
   if (!edit) return;
@@ -1663,6 +1835,7 @@ $('#outMon').addEventListener('change', e => {
   save();
   if (monitor) { monitor.ctx.close(); monitor = null; }
   if (state.monitorId) { monitor = makeOut(state.monitorId); wake(); }
+  primeAll();   // long pads: ready players for the new set of outputs
 });
 $('#devNames').addEventListener('click', async () => {
   try {
@@ -1960,6 +2133,7 @@ async function restoreBackup({ files, meta, base }) {
   try { await idb.replaceAll(put); }
   catch (e) { toast('Backup gagal dipulihin, suara lama gak diubah: ' + ((e && e.message) || e)); return; }
   buffers.clear();
+  [...streams.keys()].forEach(dropStream);
   // Setelan dari backup, tapi speaker & sumber MIDI tetap punya PC ini (id speaker beda tiap PC/browser).
   const keep = { outputId: state.outputId, monitorId: state.monitorId, midiInput: state.midiInput, midiSource: state.midiSource };
   try { localStorage.setItem(LS_KEY, JSON.stringify(Object.assign({}, meta.state, keep))); } catch {}
@@ -2396,6 +2570,8 @@ wakeTick();
 kmRender();
 // Keep the pad board fitted when the window or anything above the board changes size.
 window.addEventListener('resize', fitBoard);
+// The app says when its window is shown again (see tick): redraw the pads right away.
+window.addEventListener('sbvisibility', () => { if (!window.__sbHidden) wakeTick(); });
 try {
   const ro = new ResizeObserver(() => fitBoard());
   ['header', '.board-top', '#dupBanner', '#movedBanner', '#audioBanner', '#wizardBanner']
@@ -2436,6 +2612,7 @@ function reloadState() {
   applySink(main, state.outputId, { quiet: true });
   if (monitor) { monitor.ctx.close(); monitor = null; }
   if (state.monitorId) monitor = makeOut(state.monitorId);
+  primeAll();
   render(); renderPanel(); renderWizard(); renderMidiSrc();
 }
 // Tab lain ngambil alih: tab ini berhenti total (gak bunyi, gak nyimpen, lepas sambungan ke Knob Mixer).
@@ -2493,7 +2670,7 @@ try {
 
 // buat debug dari console: soundboard.simulate([0x99, 36, 100], 'SMC-PAD')
 window.soundboard = {
-  play, stopAll, addFiles, fillDemo, voices, km, kmOnMessage,
+  play, stopAll, addFiles, fillDemo, voices, km, kmOnMessage, streams, buffers,
   get state() { return state; },
   get audio() { return main; },
   get active() { return active; },

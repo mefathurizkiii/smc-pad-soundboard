@@ -2834,7 +2834,41 @@ namespace KnobMixer
         void MakeWebView()
         {
             web = new Microsoft.Web.WebView2.WinForms.WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Dark };
+            // The control tells the browser "hidden" whenever the window hides: put "visible" back right after.
+            web.VisibleChanged += delegate { if (IsHandleCreated) BeginInvoke(new Action(KeepPageAwake)); };
             Controls.Add(web);
+        }
+
+        // Long pads play from their file through <audio> elements, and the browser neither loads nor plays media in a
+        // page that is hidden and has never played any. The window sits in the tray from login, so long pads stayed
+        // silent until it was opened once (tested). So the page stays "visible" to the browser even while the window
+        // is hidden; it's told the real state (window.__sbHidden) and skips drawing while nobody can see it.
+        static readonly System.Reflection.FieldInfo ControllerField = typeof(Microsoft.Web.WebView2.WinForms.WebView2)
+            .GetField("_coreWebView2Controller", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        static bool controllerMissingLogged;
+        FormWindowState lastWindowState;
+
+        void KeepPageAwake()
+        {
+            try
+            {
+                if (web == null || web.IsDisposed || web.CoreWebView2 == null) return;
+                var c = ControllerField == null ? null : ControllerField.GetValue(web) as Microsoft.Web.WebView2.Core.CoreWebView2Controller;
+                if (c == null)
+                {
+                    if (!controllerMissingLogged) { controllerMissingLogged = true; Program.LogError(new Exception("WebView2 controller not found: long pads may stay silent while the window is hidden")); }
+                }
+                else if (!c.IsVisible) c.IsVisible = true;
+                bool hidden = !Visible || WindowState == FormWindowState.Minimized;
+                web.CoreWebView2.ExecuteScriptAsync("window.__sbHidden=" + (hidden ? "true" : "false") + ";dispatchEvent(new Event('sbvisibility'))");
+            }
+            catch (Exception ex) { Program.LogError(ex); }
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            if (WindowState != lastWindowState) { lastWindowState = WindowState; KeepPageAwake(); }   // minimized / restored
         }
 
         static string JsString(string s)
@@ -2872,6 +2906,7 @@ namespace KnobMixer
                 cw.Settings.AreDevToolsEnabled = devTools;
                 cw.Settings.IsStatusBarEnabled = false;
                 cw.Settings.IsZoomControlEnabled = false;
+                KeepPageAwake();   // the window may never be shown (started at login): see KeepPageAwake
                 // Izin yang dipakai halaman soundboard (nama speaker = izin mic, download backup, MIDI langsung,
                 // penyimpanan permanen = suara & setelan gak boleh dibuang otomatis walau disk penuh).
                 cw.PermissionRequested += (s, e) =>
@@ -2910,6 +2945,7 @@ namespace KnobMixer
                     }
                     failures = 0;
                     Error = null;
+                    KeepPageAwake();   // a freshly (re)loaded page needs to know whether the window is hidden
                     bool first = !Ready;
                     Ready = true;
                     var r = OnReady;
